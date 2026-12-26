@@ -35,9 +35,24 @@ class Database:
     def set_coach(self, user_id: int, state: dict):
         self._sessions.put_item(Item={"user_id": f"coach#{user_id}", "state": json.dumps(state, ensure_ascii=False)})
 
+    def get_talk(self, user_id: int) -> list:
+        """The last messages, at most a day old (AWS deletes expired rows with some delay, so the time is checked here)."""
+        item = self._sessions.get_item(Key={"user_id": f"talk#{user_id}"}).get("Item") or {}
+        return json.loads(item["talk"]) if item.get("ttl", 0) > datetime.now(timezone.utc).timestamp() else []
+
+    def set_talk(self, user_id: int, talk: list):
+        ttl = int(datetime.now(timezone.utc).timestamp()) + 86400
+        self._sessions.put_item(
+            Item={"user_id": f"talk#{user_id}", "talk": json.dumps(talk, ensure_ascii=False), "ttl": ttl}
+        )
+
     def forget(self, user_id: int):
         """Everything about a person, except an approval (tier), which only the owner gives and takes."""
-        for key in (f"coach#{user_id}", str(user_id)):  # the second one is from the quiz the bot was until Dec 2026
+        for key in (
+            f"coach#{user_id}",
+            f"talk#{user_id}",
+            str(user_id),
+        ):  # the second one is from the quiz the bot was until Dec 2026
             self._sessions.delete_item(Key={"user_id": key})
         self._users.update_item(
             Key={"user_id": str(user_id)},

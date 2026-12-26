@@ -8,9 +8,9 @@ Read README.md for what it does and which file does what.
 - Before changing a model or the prompt: `tools/hearing_test.py` and `tools/try_coach.py`. Small models silently repair mistakes while listening.
 - Gemini listens and corrects; the code decides which mistake comes first, which table is sent and when a mistake returns.
 - German for learners: simple standard German with "Sie". Explanations in simple English. Tables contain only what is needed.
-- Never store recordings or full texts, never write them to the log.
+- Never store recordings and never write texts to the log. Texts are kept only in `talk#`: the last three exchanges, one day.
 
 ## Data (DynamoDB)
 
 - `DeutschBotUsers-prod`: `user_id`, name, `tier` = `unlimited` for approved people (`tools/people.py`).
-- `DeutschBotSessions-prod`: `coach#<user_id>` (mistakes and dates), and with expiry `update#<id>`, `answer#<user_id>#<day>`, `answers#<day>`.
+- `DeutschBotSessions-prod`: `coach#<user_id>` (mistakes and dates), and with expiry `talk#<user_id>`, `update#<id>`, `answer#<user_id>#<day>`, `answers#<day>`.
