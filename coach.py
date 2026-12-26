@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 # flash-lite silently repairs mistakes while listening (tools/hearing_test.py), so it is not a fallback
 CHECK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash")
+SLOW = 15  # seconds; then the next model gets a try
 VOICE_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
 GAPS = (2, 7, 21)  # days until a mistake is asked again
 PER_DAY = 4  # answers until "done for today"
@@ -385,7 +386,7 @@ class Teacher:
     async def _first(self, models, ask):
         for i, model in enumerate(models):
             try:
-                return await ask(model)
+                return await asyncio.wait_for(ask(model), SLOW if i < len(models) - 1 else None)
             except Exception as exc:
                 logger.warning("coach: %s failed: %s", model, type(exc).__name__)
                 if i == len(models) - 1:

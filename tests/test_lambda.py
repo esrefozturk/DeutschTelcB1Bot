@@ -51,3 +51,27 @@ def test_the_evening_schedule_works_without_an_owner_and_cannot_be_called_from_o
     assert module._coach.owner == 0
     assert module.lambda_handler({"evening_question": True}, None)["statusCode"] == 200
     assert module.lambda_handler({"body": '{"evening_question": true}', "headers": {}}, None)["statusCode"] == 403
+
+
+def test_a_connection_that_cannot_be_opened_is_tried_again(entry):
+    import httpcore
+
+    module, _ = entry
+    tries = []
+
+    class Network(httpcore.AsyncNetworkBackend):
+        async def connect_tcp(self, *args, **kwargs):
+            tries.append(1)
+            raise httpcore.ConnectTimeout()
+
+        async def sleep(self, seconds):
+            pass
+
+    async def send():
+        request = module._request()
+        request._client._transport._pool._network_backend = Network()
+        await request.do_request("https://example.org", "POST")
+
+    with pytest.raises(Exception, match="Timed out"):
+        module._loop.run_until_complete(send())
+    assert len(tries) == 3

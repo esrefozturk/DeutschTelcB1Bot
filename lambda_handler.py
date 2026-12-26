@@ -27,10 +27,15 @@ TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 _db = Database()
 
 
-async def _build() -> tuple:
+def _request() -> HTTPXRequest:
     # no keep-alive: AWS silently drops idle connections, and a warm invocation would wait for a dead one
-    request = HTTPXRequest(httpx_kwargs={"limits": httpx.Limits(max_connections=5, max_keepalive_connections=0)})
-    app = Application.builder().token(TELEGRAM_TOKEN).request(request).build()
+    # retries: only for connections that could not be opened, so nothing is sent twice
+    limits = httpx.Limits(max_connections=5, max_keepalive_connections=0)
+    return HTTPXRequest(httpx_kwargs={"transport": httpx.AsyncHTTPTransport(limits=limits, retries=2)})
+
+
+async def _build() -> tuple:
+    app = Application.builder().token(TELEGRAM_TOKEN).request(_request()).build()
     teacher = coach.Teacher(os.environ["GEMINI_API_KEY"])
     the_coach = coach.register(app, _db, teacher, os.environ.get("ADMIN_CHAT_ID", ""))
     await app.initialize()
