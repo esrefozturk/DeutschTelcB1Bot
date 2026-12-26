@@ -4,7 +4,6 @@ TELC B1 German Preparation Bot
 Commands:
   /start   – Welcome + start practice
   /next    – Get the next question immediately
-  /exam    – Start a 20-question TELC B1 practice exam
   /stats   – Show personal performance statistics
   /topic   – List topics / focus on a specific topic
   /help    – Command reference
@@ -82,15 +81,13 @@ WELCOME_MSG = (
     "• Writing tasks\n\n"
     "Questions use spaced repetition — topics due for review surface more often, "
     "and your streak grows every day you practice.\n\n"
-    "Type /next to begin, or /exam for a full practice test. Viel Erfolg! 🇩🇪"
+    "Type /next to begin. Viel Erfolg! 🇩🇪"
 )
 
 HELP_MSG = (
     "<b>Commands</b>\n\n"
     "/start  – Welcome message\n"
     "/next   – Get the next question now\n"
-    "/exam   – 20-question TELC B1 practice test\n"
-    "/cancel – Cancel an exam in progress\n"
     "/stats  – Your performance summary\n"
     "/topic  – Browse or focus on a topic\n"
     "/pause  – Stop daily reminders\n"
@@ -114,14 +111,6 @@ _STREAK_MILESTONES = {
     50: "💎 <b>50-day streak!</b> Unstoppable!",
     100: "🔱 <b>100-day streak!</b> You're a legend!",
 }
-
-# Exam question distribution across topics
-_EXAM_DISTRIBUTION = [
-    ("grammar", 8),
-    ("vocabulary", 6),
-    ("reading", 4),
-    ("writing", 2),
-]
 
 _QUOTA_MSG = "📵 <b>Daily AI quota reached.</b> The quota resets at midnight UTC. Try again then!"
 
@@ -153,7 +142,6 @@ def _question_keyboard(question: dict, hint_count: int = 0) -> Optional[InlineKe
     - Multiple-choice / text_heading_matching / situation_matching: one button per option + hint.
     - true_false: Richtig / Falsch buttons + hint.
     - All other types: just the hint button.
-    No hint button in exam mode (caller passes hint_count=_MAX_HINTS to suppress it).
     """
     rows = []
     q_type = question["question_type"]
@@ -182,16 +170,6 @@ def _action_keyboard() -> InlineKeyboardMarkup:
                 InlineKeyboardButton("💡 Explain More", callback_data="explain"),
                 InlineKeyboardButton("➡️ Next Question", callback_data="next_q"),
             ],
-            [InlineKeyboardButton("🚩 Report", callback_data="report:answer")],
-        ]
-    )
-
-
-def _exam_keyboard() -> InlineKeyboardMarkup:
-    """Button after exam question evaluation — no explanation during exam."""
-    return InlineKeyboardMarkup(
-        [
-            [InlineKeyboardButton("➡️ Next Question", callback_data="exam_next")],
             [InlineKeyboardButton("🚩 Report", callback_data="report:answer")],
         ]
     )
@@ -242,47 +220,6 @@ def _fmt_question(q: dict, is_first: bool = False, progress: str = "") -> str:
         body += "\n\n<i>(Fill in the blank using a word from the word bank.)</i>"
 
     return header + body
-
-
-_EXAM_MIN_DIFFICULTY = 2.0  # floor — exam is never easier than elementary
-_EXAM_MAX_DIFFICULTY = 4.0  # ceiling — exam is never harder than upper-intermediate
-
-
-def _build_exam_plan(performance: Optional[list] = None) -> dict:
-    """Build a balanced 20-question exam plan across all topic areas.
-
-    Uses the user's actual per-subtopic difficulty from their practice history,
-    clamped to [_EXAM_MIN_DIFFICULTY, _EXAM_MAX_DIFFICULTY] so the exam stays
-    within a realistic B1 range. Falls back to 2.5 for unseen subtopics.
-    """
-    perf_map: Dict = {}
-    if performance:
-        perf_map = {(r["topic"], r["subtopic"]): r.get("difficulty", 2.5) for r in performance}
-
-    plan = []
-    for topic, count in _EXAM_DISTRIBUTION:
-        subtopics = list(TOPICS[topic]["subtopics"].keys())
-        # Sample without replacement up to `count`; fill remainder randomly.
-        chosen = random.sample(subtopics, min(count, len(subtopics)))
-        if count > len(subtopics):
-            chosen += random.choices(subtopics, k=count - len(subtopics))
-        for subtopic in chosen:
-            q_type = random.choice(QUESTION_TYPES_BY_TOPIC[topic])
-            raw_diff = perf_map.get((topic, subtopic), 2.5)
-            difficulty = max(_EXAM_MIN_DIFFICULTY, min(_EXAM_MAX_DIFFICULTY, raw_diff))
-            plan.append(
-                {
-                    "topic": topic,
-                    "subtopic": subtopic,
-                    "q_type": q_type,
-                    "difficulty": difficulty,
-                }
-            )
-    random.shuffle(plan)
-    return {"active": True, "total": 20, "done": 0, "plan": plan, "results": []}
-
-
-# ── Core question / answer logic ──────────────────────────────────────────────
 
 
 async def _send_question(
@@ -397,142 +334,6 @@ async def _send_question(
     db.add_recent_question(user_id, question.get("question", ""))
 
 
-async def _send_exam_question(
-    db: Database,
-    user_id: int,
-    chat_id: int,
-    context: ContextTypes.DEFAULT_TYPE,
-    exam_state: dict,
-):
-    done = exam_state["done"]
-    total = exam_state["total"]
-    plan = exam_state["plan"]
-
-    if done >= total:
-        await _send_exam_summary(db, user_id, chat_id, context, exam_state)
-        return
-
-    params = plan[done]
-    topic = params["topic"]
-    subtopic = params["subtopic"]
-    q_type = params["q_type"]
-    difficulty = params["difficulty"]
-    progress = f"Question {done + 1} of {total}"
-
-    avoided = db.get_recent_questions(user_id)
-
-    question = None
-    for attempt in range(3):
-        try:
-            await context.bot.send_chat_action(chat_id=chat_id, action="typing")
-            question = await generate_question(topic, subtopic, q_type, difficulty, None, avoided or None)
-            break
-        except GeminiQuotaExceeded:
-            await context.bot.send_message(
-                chat_id=chat_id,
-                text=_QUOTA_MSG,
-                parse_mode=ParseMode.HTML,
-            )
-            return
-        except ValueError as exc:
-            logger.warning("Exam question validation failed (attempt %d/3): %s", attempt + 1, exc)
-        except Exception as exc:
-            logger.error("exam generate_question failed: %s", exc)
-            await context.bot.send_message(
-                chat_id=chat_id,
-                text="⚠️ Couldn't generate question. Try /exam to restart.",
-            )
-            return
-    if question is None:
-        logger.error("exam generate_question failed all 3 validation attempts for %s/%s", topic, subtopic)
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text="⚠️ Couldn't generate a valid question for this exam slot. Try /exam to restart.",
-        )
-        return
-
-    question["_exam_mode"] = True
-
-    text = _fmt_question(question, is_first=True, progress=progress)
-    # Exam mode: MC/matching/true_false buttons only, no hint (_MAX_HINTS suppresses it)
-    reply_markup = _question_keyboard(question, hint_count=_MAX_HINTS)
-    if (
-        question["question_type"] in ("multiple_choice", "text_heading_matching", "situation_matching")
-        and "options" in question
-    ):
-        options_text = "\n".join(_esc(opt) for opt in question["options"])
-        text += f"\n\n{options_text}"
-
-    await context.bot.send_message(
-        chat_id=chat_id,
-        text=text,
-        parse_mode=ParseMode.HTML,
-        reply_markup=reply_markup,
-    )
-    db.set_pending_question(user_id, question, count=True)
-    db.add_recent_question(user_id, question.get("question", ""))
-
-
-async def _send_exam_summary(
-    db: Database,
-    user_id: int,
-    chat_id: int,
-    context: ContextTypes.DEFAULT_TYPE,
-    exam_state: dict,
-):
-    results = exam_state.get("results", [])
-    total = len(results)
-    if total == 0:
-        await context.bot.send_message(chat_id=chat_id, text="No results to summarise.")
-        db.set_exam_state(user_id, None)
-        db.set_pending_question(user_id, None)
-        return
-
-    correct = sum(1 for r in results if r["is_correct"])
-    avg_score = sum(r["score"] for r in results) / total
-
-    grade = "A" if avg_score >= 0.90 else "B" if avg_score >= 0.75 else "C" if avg_score >= 0.60 else "D"
-
-    topic_stats: dict = {}
-    for r in results:
-        t = r["topic"]
-        if t not in topic_stats:
-            topic_stats[t] = {"correct": 0, "total": 0, "score": 0.0}
-        topic_stats[t]["total"] += 1
-        topic_stats[t]["correct"] += int(r["is_correct"])
-        topic_stats[t]["score"] += r["score"]
-
-    lines = [
-        "📝 <b>Exam Complete!</b>",
-        "",
-        f"Score: <b>{correct}/{total}</b>  ({round(avg_score * 100)}%)  Grade: <b>{grade}</b>",
-        "",
-        "<b>Topic breakdown:</b>",
-    ]
-    for topic, stats in topic_stats.items():
-        label = _esc(TOPICS[topic]["label"])
-        t_score = round(stats["score"] / stats["total"] * 100)
-        lines.append(f"  • {label}: {stats['correct']}/{stats['total']} ({t_score}%)")
-
-    if avg_score >= 0.80:
-        lines += ["", "🎉 Excellent work! You're well prepared for TELC B1!"]
-    elif avg_score >= 0.60:
-        lines += ["", "👍 Good effort! Keep practicing your weak areas."]
-    else:
-        lines += ["", "💪 Keep going — regular practice will get you there!"]
-
-    lines += ["", "Type /next to continue, or /exam for another test."]
-
-    db.set_exam_state(user_id, None)
-    db.set_pending_question(user_id, None)
-
-    await context.bot.send_message(
-        chat_id=chat_id,
-        text="\n".join(lines),
-        parse_mode=ParseMode.HTML,
-    )
-
-
 async def _record_answer(
     db: Database,
     user_id: int,
@@ -544,14 +345,12 @@ async def _record_answer(
 ):
     """
     Shared post-evaluation logic for both typed and voice answers.
-    Updates performance/SRS, streak, exam state, stores answer context,
+    Updates performance/SRS and streak, stores answer context,
     and sends the feedback message with the appropriate action keyboard.
     """
     # Charge quota on answer, not on question generation, so unanswered
     # questions don't consume the daily allowance.
-    is_exam = pending.get("_exam_mode", False)
-    if not is_exam:
-        db.increment_daily_usage(user_id)
+    db.increment_daily_usage(user_id)
 
     is_correct = result.get("is_correct", False)
     score = result.get("score", 0.0)
@@ -588,15 +387,13 @@ async def _record_answer(
         new_ri,
     )
 
-    # Update streak (only in regular practice mode, not exam)
-    if not is_exam:
-        streak, is_new_day = db.update_streak(user_id)
-        if is_new_day:
-            milestone_msg = _STREAK_MILESTONES.get(streak)
-            if milestone_msg:
-                parts.append(milestone_msg)
-            elif streak > 1:
-                parts.append(f"🔥 <b>{streak}-day streak!</b>")
+    streak, is_new_day = db.update_streak(user_id)
+    if is_new_day:
+        milestone_msg = _STREAK_MILESTONES.get(streak)
+        if milestone_msg:
+            parts.append(milestone_msg)
+        elif streak > 1:
+            parts.append(f"🔥 <b>{streak}-day streak!</b>")
 
     # Remove the hint/MC buttons from the question message (silently ignore failures).
     msg_id = pending.get("_question_msg_id")
@@ -605,24 +402,6 @@ async def _record_answer(
             await context.bot.edit_message_reply_markup(chat_id=chat_id, message_id=msg_id, reply_markup=None)
         except Exception:
             pass
-
-    # Choose keyboard and update exam state if applicable
-    if is_exam:
-        keyboard = _exam_keyboard()
-        exam_state = db.get_exam_state(user_id)
-        if exam_state:
-            exam_state["done"] += 1
-            exam_state["results"].append(
-                {
-                    "topic": pending["topic"],
-                    "subtopic": pending["subtopic"],
-                    "is_correct": is_correct,
-                    "score": score,
-                }
-            )
-            db.set_exam_state(user_id, exam_state)
-    else:
-        keyboard = _action_keyboard()
 
     # Keep pending with answer context for "Explain More"
     pending["_answered"] = True
@@ -635,7 +414,7 @@ async def _record_answer(
         chat_id=chat_id,
         text="\n\n".join(parts),
         parse_mode=ParseMode.HTML,
-        reply_markup=keyboard,
+        reply_markup=_action_keyboard(),
     )
 
 
@@ -680,7 +459,6 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db: Database = context.bot_data["db"]
     user = update.effective_user
     db.upsert_user(user.id, user.username or "", user.first_name or "")
-    db.set_exam_state(user.id, None)
 
     await update.message.reply_text(WELCOME_MSG, parse_mode=ParseMode.HTML)
     await _send_question(db, user.id, update.effective_chat.id, context, is_first=True)
@@ -709,52 +487,8 @@ async def cmd_next(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     db.upsert_user(user.id, user.username or "", user.first_name or "")
 
-    confirm = (context.args or [""])[0].lower() == "confirm"
-    exam_state = db.get_exam_state(user.id)
-    if exam_state and exam_state.get("active") and exam_state.get("done", 0) > 0 and not confirm:
-        done = exam_state["done"]
-        total = exam_state["total"]
-        await update.message.reply_text(
-            f"⚠️ <b>You have an exam in progress</b> ({done}/{total} questions done).\n\n"
-            "Typing <code>/next confirm</code> will <b>abandon</b> your current exam.\n\n"
-            "• To continue the exam, answer the current question.\n"
-            "• To abandon and practice freely, type <code>/next confirm</code>.",
-            parse_mode=ParseMode.HTML,
-        )
-        return
-
-    db.set_exam_state(user.id, None)
     db.set_pending_question(user.id, None)
     await _send_question(db, user.id, update.effective_chat.id, context, is_first=True)
-
-
-async def cmd_exam(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    db: Database = context.bot_data["db"]
-    user = update.effective_user
-    db.upsert_user(user.id, user.username or "", user.first_name or "")
-
-    user_data = db.get_user(user.id)
-    if (user_data or {}).get("tier") != "unlimited":
-        await update.message.reply_text(
-            "🔒 Exam mode requires unlimited access.\n\n"
-            "Use /next to continue practising, or /request_more_quota to ask for unlimited access.",
-            parse_mode=ParseMode.HTML,
-        )
-        return
-
-    performance = db.get_all_performance(user.id)
-    exam_state = _build_exam_plan(performance)
-    db.set_exam_state(user.id, exam_state)
-    db.set_pending_question(user.id, None)
-
-    await update.message.reply_text(
-        "📝 <b>Exam Mode</b> — 20 questions\n\n"
-        "This simulates a TELC B1 practice test across all topic areas. "
-        "No explanations during the exam — focus and answer!\n\n"
-        "Good luck! Viel Erfolg! 🍀",
-        parse_mode=ParseMode.HTML,
-    )
-    await _send_exam_question(db, user.id, update.effective_chat.id, context, exam_state)
 
 
 async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -846,7 +580,6 @@ async def cmd_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"Focusing on <b>{_esc(topic_arg)}</b> › <i>{_esc(subtopic_arg)}</i>",
         parse_mode=ParseMode.HTML,
     )
-    db.set_exam_state(update.effective_user.id, None)
     db.set_pending_question(update.effective_user.id, None)
     await _send_question(
         db,
@@ -860,29 +593,6 @@ async def cmd_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(HELP_MSG, parse_mode=ParseMode.HTML)
-
-
-async def cmd_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    db: Database = context.bot_data["db"]
-    user = update.effective_user
-    exam_state = db.get_exam_state(user.id)
-
-    if not exam_state or not exam_state.get("active"):
-        await update.message.reply_text(
-            "No exam in progress. Type /exam to start one, or /next to practice.",
-        )
-        return
-
-    done = exam_state.get("done", 0)
-    total = exam_state.get("total", 20)
-    db.set_exam_state(user.id, None)
-    db.set_pending_question(user.id, None)
-    await update.message.reply_text(
-        f"🛑 <b>Exam cancelled</b> ({done}/{total} questions completed).\n\n"
-        "Your progress has been discarded. Type /next to resume practice, "
-        "or /exam to start a new exam.",
-        parse_mode=ParseMode.HTML,
-    )
 
 
 async def cmd_pause(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1076,26 +786,9 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         db.set_pending_question(user.id, None)
         await _send_question(db, user.id, query.message.chat_id, context, is_first=True)
 
-    elif data == "exam_next":
-        try:
-            await query.edit_message_reply_markup(reply_markup=None)
-        except Exception:
-            pass
-        exam_state = db.get_exam_state(user.id)
-        if not exam_state or not exam_state.get("active"):
-            # Exam somehow lost state — fall back to normal practice
-            db.set_pending_question(user.id, None)
-            await _send_question(db, user.id, query.message.chat_id, context, is_first=True)
-            return
-        db.set_pending_question(user.id, None)
-        if exam_state["done"] >= exam_state["total"]:
-            await _send_exam_summary(db, user.id, query.message.chat_id, context, exam_state)
-        else:
-            await _send_exam_question(db, user.id, query.message.chat_id, context, exam_state)
-
     elif data == "hint":
         pending = db.get_pending_question(user.id)
-        if not pending or pending.get("_answered") or pending.get("_exam_mode"):
+        if not pending or pending.get("_answered"):
             return
         hint_count = pending.get("_hint_count", 0)
         if hint_count >= _MAX_HINTS:
@@ -1205,8 +898,6 @@ def main():
 
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("next", cmd_next))
-    app.add_handler(CommandHandler("exam", cmd_exam))
-    app.add_handler(CommandHandler("cancel", cmd_cancel))
     app.add_handler(CommandHandler("stats", cmd_stats))
     app.add_handler(CommandHandler("topic", cmd_topic))
     app.add_handler(CommandHandler("help", cmd_help))

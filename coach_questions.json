@@ -1,0 +1,101 @@
+{
+ "open": [
+  "Wie wohnen Sie, und was gefällt Ihnen an Ihrer Wohnung?",
+  "Was machen Sie beruflich, und wie sieht ein normaler Arbeitstag aus?",
+  "Wo und wie haben Sie Deutsch gelernt?",
+  "Was haben Sie am letzten Wochenende gemacht?",
+  "Welches Hobby haben Sie, und warum macht es Ihnen Spaß?",
+  "Erzählen Sie bitte etwas über Ihre Familie.",
+  "Arbeiten Sie lieber zu Hause oder im Büro? Warum?",
+  "Reisen Sie lieber allein oder in einer Gruppe? Warum?",
+  "Sollten Kinder ein eigenes Handy haben? Was denken Sie?",
+  "Kaufen Sie lieber im Internet oder im Geschäft ein? Warum?",
+  "Ist es besser, in der Stadt oder auf dem Land zu leben? Was denken Sie?",
+  "Was tun Sie für Ihre Gesundheit?",
+  "Braucht man in einer Großstadt ein Auto? Was ist Ihre Meinung?",
+  "Wie feiert man in Ihrem Heimatland, und was ist in Deutschland anders?",
+  "Wir möchten für eine Kollegin eine Abschiedsfeier organisieren. Was schlagen Sie vor?",
+  "Wir wollen am Samstag einen Ausflug machen. Wohin fahren wir, und was nehmen wir mit?",
+  "Unser Deutschkurs möchte zusammen kochen. Was kochen wir, und wer kauft ein?",
+  "Ein Freund liegt im Krankenhaus. Wann besuchen wir ihn, und was bringen wir mit?",
+  "Wir planen ein Fest mit den Nachbarn. Was müssen wir vorbereiten?",
+  "Eine Freundin möchte Sie besuchen. Was sagen Sie ihr: Wann soll sie kommen, und was können Sie zusammen machen?",
+  "Sie können morgen nicht zum Deutschkurs kommen. Was sagen Sie Ihrer Lehrerin?",
+  "Ihre Heizung ist kaputt. Was sagen Sie Ihrem Vermieter?",
+  "Ein Freund hat Sie zum Geburtstag eingeladen. Bedanken Sie sich, und fragen Sie, was Sie mitbringen können.",
+  "Sie interessieren sich für einen Sportkurs. Fragen Sie nach Zeiten und Preisen.",
+  "Sie sind umgezogen. Erzählen Sie einem Freund, wie die neue Wohnung ist."
+ ],
+ "verb_position": [
+  "Was machen Sie morgens zuerst, und was machen Sie danach? Beginnen Sie mit „Zuerst …“.",
+  "Was haben Sie gestern Abend gemacht? Beginnen Sie mit „Gestern Abend …“.",
+  "Was müssen Sie morgen erledigen? Beginnen Sie mit „Morgen …“.",
+  "Was machen Sie am Wochenende? Beginnen Sie mit „Am Samstag …“ und „Am Sonntag …“."
+ ],
+ "clause_order": [
+  "Warum lernen Sie Deutsch? Antworten Sie mit „weil“.",
+  "Was denken Sie über Berlin? Beginnen Sie mit „Ich denke, dass …“.",
+  "Was machen Sie, wenn es am Wochenende regnet? Beginnen Sie mit „Wenn …“.",
+  "Warum fahren Sie gern oder nicht gern Fahrrad? Antworten Sie mit „weil“."
+ ],
+ "verb_form": [
+  "Was macht ein guter Freund von Ihnen beruflich, und was macht er in seiner Freizeit?",
+  "Wie sieht ein normaler Tag in Ihrer Familie aus? Was macht jede Person?",
+  "Was kann ein kleines Kind schon, und was kann es noch nicht?",
+  "Beschreiben Sie eine Kollegin oder einen Kollegen. Wie ist die Person, und was macht sie gern?"
+ ],
+ "perfekt": [
+  "Wohin sind Sie zuletzt gereist, und was haben Sie dort gemacht?",
+  "Was haben Sie heute gegessen, und wer hat gekocht?",
+  "Wann sind Sie heute aufgestanden, und was haben Sie danach gemacht?",
+  "Was haben Sie letzte Woche eingekauft, und wen haben Sie getroffen?"
+ ],
+ "case": [
+  "Wem haben Sie zuletzt geholfen, und wie?",
+  "Wem haben Sie zuletzt etwas geschenkt, und was war es?",
+  "Mit wem sprechen Sie oft Deutsch, und womit fahren Sie zur Arbeit?",
+  "Was liegt auf Ihrem Schreibtisch, und wohin stellen Sie abends Ihre Tasche?"
+ ],
+ "place_preposition": [
+  "Wohin gehen Sie heute oder morgen, und wo waren Sie gestern?",
+  "Wohin möchten Sie im Urlaub fahren, und wo waren Sie letztes Jahr?",
+  "Wo kaufen Sie ein, und wohin gehen Sie danach?",
+  "Sie haben Fieber. Wohin gehen Sie, und wo bleiben Sie danach?"
+ ],
+ "verb_preposition": [
+  "Worauf freuen Sie sich in diesem Monat?",
+  "Wofür interessieren Sie sich, und wofür interessieren Sie sich nicht?",
+  "Worauf warten Sie oft, und worüber ärgern Sie sich manchmal?",
+  "An wen denken Sie oft, und wovor haben Sie Angst?"
+ ],
+ "article_gender": [
+  "Was sehen Sie gerade in Ihrem Zimmer? Nennen Sie fünf Dinge mit Artikel.",
+  "Was steht in Ihrer Küche? Nennen Sie fünf Dinge mit Artikel.",
+  "Was packen Sie in Ihren Koffer? Nennen Sie fünf Dinge mit Artikel.",
+  "Welche Möbel haben Sie, und welche brauchen Sie noch?"
+ ],
+ "pronoun": [
+  "Erzählen Sie von einer Freundin. Was macht sie, und wie ist ihre Familie?",
+  "Erzählen Sie von einem Freund. Was macht er, und wie ist seine Familie?",
+  "Wie haben Sie Ihre beste Freundin oder Ihren besten Freund kennengelernt, und wie oft treffen Sie sich?",
+  "Worüber freut sich Ihre Familie, und worüber freuen Sie sich?"
+ ],
+ "connector": [
+  "Wozu lernen Sie Deutsch? Antworten Sie mit „um … zu“.",
+  "Es regnet, aber Sie möchten spazieren gehen. Was machen Sie? Benutzen Sie „trotzdem“ oder „deshalb“.",
+  "Wozu benutzen Sie Ihr Handy? Antworten Sie mit „um … zu“.",
+  "Was war heute gut, und was war nicht gut? Benutzen Sie „aber“ und „deshalb“."
+ ],
+ "adjective_ending": [
+  "Was für eine Wohnung suchen Sie? Benutzen Sie zwei Adjektive, zum Beispiel „Ich suche eine helle …“.",
+  "Welche Kleidung tragen Sie heute? Nennen Sie auch die Farben.",
+  "Was essen und trinken Sie gern? Benutzen Sie Adjektive wie „frisch“, „warm“ oder „kalt“.",
+  "Was für ein Auto oder Fahrrad hätten Sie gern? Benutzen Sie zwei Adjektive, zum Beispiel „Ich hätte gern ein neues …“."
+ ],
+ "word_choice": [
+  "Sie möchten einen Termin beim Arzt. Was sagen Sie am Telefon?",
+  "Sie sind im Restaurant und möchten bestellen. Was sagen Sie?",
+  "Ihr Nachbar ist abends sehr laut. Was sagen Sie höflich zu ihm?",
+  "Was würden Sie machen, wenn Sie einen Monat frei hätten?"
+ ]
+}

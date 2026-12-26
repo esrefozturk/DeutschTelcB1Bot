@@ -224,28 +224,6 @@ class Database:
                 (user_id, payload, int(bool(count and question))),
             )
 
-    def get_exam_state(self, user_id: int) -> Optional[Dict]:
-        with self._conn() as conn:
-            row = conn.execute(
-                "SELECT exam_state FROM sessions WHERE user_id = ?",
-                (user_id,),
-            ).fetchone()
-            if row and row["exam_state"]:
-                return json.loads(row["exam_state"])
-            return None
-
-    def set_exam_state(self, user_id: int, state: Optional[Dict]):
-        payload = json.dumps(state) if state else None
-        with self._conn() as conn:
-            conn.execute(
-                """
-                INSERT INTO sessions (user_id, exam_state)
-                VALUES (?, ?)
-                ON CONFLICT(user_id) DO UPDATE SET exam_state=excluded.exam_state
-                """,
-                (user_id, payload),
-            )
-
     def get_questions_sent(self, user_id: int) -> int:
         with self._conn() as conn:
             row = conn.execute(

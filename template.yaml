@@ -82,10 +82,7 @@ Resources:
       # Telegram sends JSON; enable payload compression for large reading texts
       MinimumCompressionSize: 1024
       Auth:
-        # No auth — Telegram calls this endpoint directly.
-        # Security: only Telegram's IPs can reach it (no secret token needed
-        # because an attacker would need to know the exact webhook URL which
-        # contains an unpredictable API Gateway ID).
+        # Telegram calls this directly; lambda_handler.py checks the secret word that only Telegram knows.
         DefaultAuthorizer: NONE
 
   # ── DynamoDB Tables ─────────────────────────────────────────────────────
@@ -159,7 +156,7 @@ Resources:
 Outputs:
   WebhookUrl:
     Description: >
-      Paste this URL into set_webhook.py (or deploy.sh does it automatically).
+      Paste this URL into set_webhook.py.
     Value: !Sub "https://${BotApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}/webhook"
     Export:
       Name: !Sub "${AWS::StackName}-WebhookUrl"
