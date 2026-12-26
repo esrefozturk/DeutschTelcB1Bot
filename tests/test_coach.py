@@ -395,3 +395,13 @@ def test_the_evening_repeats_a_question_that_is_still_open_today():
 def test_answering_counts_as_practice():
     _, db = send(Teacher(result()), text="Ich fahre mit dem Zug")
     assert coach.evening_question(db.state, coach.today()) is None
+
+
+def test_a_model_that_hangs_is_replaced_by_the_next_one(monkeypatch):
+    monkeypatch.setattr(coach, "SLOW", 0.01)
+
+    async def ask(model):
+        await asyncio.sleep(5 if model == "hangs" else 0)
+        return model
+
+    assert asyncio.run(coach.Teacher("key")._first(("hangs", "works"), ask)) == "works"
