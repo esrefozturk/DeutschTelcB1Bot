@@ -1,12 +1,13 @@
 """
-Coach mode: free speaking (or typing) with correction, for the bot's owner only.
+Free speaking (or typing) in German with correction.
 
-The bot asks an open question, or the learner sends anything at any time. The reply shows what was said, the corrected
-version (also as audio), the ONE most important mistake and the matching grammar table (assets/tables).
+The bot asks an open question, or the learner sends anything. The reply shows what was said, the corrected version
+(also as audio), the ONE most important mistake and the matching grammar table (assets/tables).
 Every kind of mistake comes back with a new question after 2, 7 and 21 days; three right answers in a row = learned.
 
+Everybody gets one answer a day; the owner and approved people (tools/people.py) have no limit.
 Gemini only listens, corrects and names the kind of mistake. Which mistake is shown, which table is sent and when a
-mistake returns is decided here. Other users never reach this file (see register()).
+mistake returns is decided here.
 """
 
 import asyncio
@@ -22,7 +23,7 @@ import re
 
 from google import genai
 from google.genai import types
-from telegram import BotCommand, BotCommandScopeChat, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ GAPS = (2, 7, 21)  # days until a mistake is asked again
 PER_DAY = 4  # answers until "done for today"
 CHECKS_PER_DAY = 3  # old mistakes per day, so a long break never ends in a pile
 MAX_VOICE_SECONDS = 120
+FREE_ANSWERS_PER_DAY = 200  # of all people without approval together: the most a day can cost
 MAX_TEXT = 1500
 
 # kind: (name shown, what it is, tables that may explain it; the first is the default). Most important first.
@@ -108,7 +110,7 @@ TABLES = {
 with open(os.path.join(HERE, "coach_questions.json"), encoding="utf-8") as _f:
     QUESTIONS = json.load(_f)
 
-PROMPT = """You help an adult learner of German (level A2-B1, mother tongue Turkish). {source}
+PROMPT = """You help an adult learner of German (level A2-B1). {source}
 {context}
 Return JSON:
 - "heard": {heard}
@@ -272,7 +274,7 @@ def is_corrected(result: dict) -> bool:
     return bool(result["mistakes"]) or _plain(result["heard"]) != _plain(result["corrected"])
 
 
-def reply_text(result: dict, mistake, learned: list, voice: bool, done: bool) -> str:
+def reply_text(result: dict, mistake, learned: list, voice: bool, end: str = "") -> str:
     lines = []
     if result["answer"]:
         return html.escape(result["answer"])
@@ -291,8 +293,8 @@ def reply_text(result: dict, mistake, learned: list, voice: bool, done: bool) ->
             f"<i>{html.escape(mistake['why'])}</i>",
         ]
     lines += [f"\n🎉 Gelernt: {KINDS[k][0]}" for k in learned]
-    if done:
-        lines.append("\n🏁 Fertig für heute. Sie können gern weitermachen.")
+    if end:
+        lines.append(f"\n{end}")
     return "\n".join(lines)
 
 
@@ -316,6 +318,15 @@ def mistakes_text(state: dict) -> str:
     return "\n".join(lines)
 
 
+DONE = "🏁 Fertig für heute. Sie können gern weitermachen."
+TOMORROW = "🏁 Das war Ihre Antwort für heute. Morgen geht es weiter: /next"
+USED_UP = "Sie haben heute schon geantwortet. Morgen geht es weiter. 🙂\n<i>One answer per day is free. Come back tomorrow.</i>"
+FULL = "Heute haben schon sehr viele Menschen geübt. Bitte versuchen Sie es morgen noch einmal."
+HELLO = """Hallo! Sprechen oder schreiben Sie einfach auf Deutsch. Ich korrigiere Ihren wichtigsten Fehler und zeige Ihnen die passende Tabelle.
+
+<i>Answer my question by voice or text, or send me anything in German. Your mistakes come back a few days later with a new question.{limit}
+
+Google Gemini checks your messages. I save only your mistakes, your name and your progress, no recordings. /loeschen deletes everything.</i>"""
 NEXT = InlineKeyboardMarkup([[InlineKeyboardButton("➡️ Nächste Frage", callback_data="coach:next")]])
 
 
@@ -411,11 +422,16 @@ def to_mp3(sound: bytes) -> bytes:
 
 
 class Coach:
-    def __init__(self, db, teacher):
-        self.db, self.teacher = db, teacher
+    def __init__(self, db, teacher, owner: int = 0):
+        self.db, self.teacher, self.owner = db, teacher, owner
+
+    def _free(self, update) -> bool:
+        """Notes the visit and says whether this person has no limit."""
+        user = update.effective_user
+        return self.db.seen(user.id, user.username or "", user.first_name or "") or user.id == self.owner
 
     async def ask(self, update, context):
-        """/start, /next and the button: the next question."""
+        """/start, /next, the button and any other command: the next question."""
         chat = update.effective_chat.id
         if update.callback_query:
             try:
@@ -423,25 +439,17 @@ class Coach:
                 await update.callback_query.edit_message_reply_markup(None)
             except Exception:
                 pass  # an old button: the question still comes
+        free = self._free(update)
         state = self.db.get_coach(chat)
-        first = not state
+        if not state:
+            limit = "" if free else " You have one answer per day."
+            await context.bot.send_message(chat, HELLO.format(limit=limit), parse_mode="HTML")
+        elif not free and state.get("last") == str(today()):
+            await context.bot.send_message(chat, USED_UP, parse_mode="HTML")
+            return
         question = pick_question(state, today())
         self.db.set_coach(chat, state)
-        if first:
-            hello = (
-                "Hallo! Sprechen oder schreiben Sie einfach auf Deutsch. Ich korrigiere Ihren wichtigsten Fehler.\n\n"
-            )
-            hello += "Sie können auf meine Frage antworten oder mir jederzeit etwas anderes schicken."
-            await context.bot.send_message(chat, hello)
-        again = "🔁 " if question["kind"] != "open" else "💬 "
-        await context.bot.send_message(chat, again + question["text"])
-
-    async def evening(self, bot, chat: int):
-        state = self.db.get_coach(chat)
-        question = evening_question(state, today())
-        self.db.set_coach(chat, state)
-        if question:
-            await bot.send_message(chat, "Guten Abend! Zeit für ein bisschen Deutsch.\n\n💬 " + question["text"])
+        await context.bot.send_message(chat, ("🔁 " if question["kind"] != "open" else "💬 ") + question["text"])
 
     async def answer(self, update, context):
         """Any voice message or text."""
@@ -452,6 +460,15 @@ class Coach:
                 chat, "Das ist zu lang. Bitte höchstens 2 Minuten sprechen oder 1500 Zeichen schreiben."
             )
             return
+        free, ticket = self._free(update), f"answer#{chat}#{today()}"
+        if not free:
+            if not self.db.once(ticket, days=3):
+                await context.bot.send_message(chat, USED_UP, parse_mode="HTML")
+                return
+            if self.db.count(f"answers#{today()}") > FREE_ANSWERS_PER_DAY:
+                self.db.undo(ticket)
+                await context.bot.send_message(chat, FULL)
+                return
         await context.bot.send_chat_action(chat, "typing")
         state = self.db.get_coach(chat)
         question = (state.get("question") or {}).get("text", "")
@@ -460,41 +477,63 @@ class Coach:
             result = await self.teacher.check(text=message.text or "", audio=audio, question=question)
         except Exception as exc:
             logger.error("coach: check failed: %s", type(exc).__name__)
-            await context.bot.send_message(chat, "Das hat leider nicht geklappt. Bitte schicken Sie es noch einmal.")
-            return
-        if not result["heard"]:
-            await context.bot.send_message(
-                chat, "Ich habe Sie leider nicht verstanden. Bitte sprechen Sie noch einmal."
-            )
-            return
-        if result["answer"]:
-            await context.bot.send_message(chat, reply_text(result, None, [], False, False), parse_mode="HTML")
+            result = None
+        if not result or not result["heard"]:
+            if not free:
+                self.db.undo(ticket)  # it did not count
+            sorry = "Ich habe Sie leider nicht verstanden." if result else "Das hat leider nicht geklappt."
+            await context.bot.send_message(chat, sorry + " Bitte schicken Sie es noch einmal.")
             return
 
         new_day(state, today())
         state["last"] = str(today())
+        if result["answer"]:  # a question to the teacher; the bot's own question stays open
+            self.db.set_coach(chat, state)
+            await context.bot.send_message(chat, reply_text(result, None, [], False), parse_mode="HTML")
+            return
         mistake = pick_mistake(result, state)
         learned = remember(result, state, today())
         if question:
             state["answers"] += 1
-        done = bool(question) and state["answers"] == PER_DAY
+        end = "" if free else TOMORROW
+        if free and question and state["answers"] == PER_DAY:
+            end = DONE
         state["question"] = None
         table = table_for(mistake) if mistake else ""
         shown, state["table"] = state.get("table"), table
         self.db.set_coach(chat, state)
 
+        button = NEXT if free else None
         sound = asyncio.ensure_future(self._sound(result)) if is_corrected(result) else None
-        text = reply_text(result, mistake, learned, bool(voice), done)
-        sent = await context.bot.send_message(chat, text, parse_mode="HTML", reply_markup=None if sound else NEXT)
+        text = reply_text(result, mistake, learned, bool(voice), end)
+        sent = await context.bot.send_message(chat, text, parse_mode="HTML", reply_markup=None if sound else button)
         if table and table != shown:
             with open(os.path.join(HERE, "assets", "tables", f"{table}.png"), "rb") as f:
                 sent = await context.bot.send_photo(chat, f.read())
         if sound:
             mp3 = await sound
             if mp3:
-                await context.bot.send_voice(chat, mp3, caption="Zum Nachsprechen", reply_markup=NEXT)
-            else:  # the text is already there, only the button is missing
-                await context.bot.edit_message_reply_markup(chat, sent.message_id, reply_markup=NEXT)
+                await context.bot.send_voice(chat, mp3, caption="Zum Nachsprechen", reply_markup=button)
+            elif button:  # the text is already there, only the button is missing
+                await context.bot.edit_message_reply_markup(chat, sent.message_id, reply_markup=button)
+
+    async def evening(self, bot):
+        """19:00: a question for the owner, only if there was no practice that day."""
+        state = self.db.get_coach(self.owner)
+        question = evening_question(state, today())
+        self.db.set_coach(self.owner, state)
+        if question:
+            await bot.send_message(self.owner, "Guten Abend! Zeit für ein bisschen Deutsch.\n\n💬 " + question["text"])
+
+    async def forget(self, update, context):
+        """/loeschen, and again with "ja": deletes what is stored about this person."""
+        chat = update.effective_chat.id
+        if (context.args or [""])[0].lower() != "ja":
+            text = "Möchten Sie alle Ihre Daten löschen? Dann schreiben Sie bitte: /loeschen ja\n<i>This deletes your mistakes and your progress.</i>"
+            await context.bot.send_message(chat, text, parse_mode="HTML")
+            return
+        self.db.forget(update.effective_user.id)
+        await context.bot.send_message(chat, "Ihre Daten sind gelöscht. Neu anfangen: /start")
 
     async def _sound(self, result):
         try:
@@ -521,24 +560,14 @@ class Coach:
         await context.bot.send_message(chat, "Welche Tabelle?", reply_markup=InlineKeyboardMarkup(rows))
 
 
-COMMANDS = [("next", "Nächste Frage"), ("fehler", "Meine Fehler"), ("tabellen", "Grammatik-Tabellen")]
-
-
-def register(app, db, key: str, owner: str, teacher=None):
-    """Adds the coach for the owner. Must run BEFORE the other handlers: the first match wins. No owner, no coach."""
-    if not re.fullmatch(r"\d+", owner or ""):
-        return None
-    coach, me = Coach(db, teacher or Teacher(key)), filters.User(int(owner)) & filters.ChatType.PRIVATE
-    app.add_handler(CommandHandler(["start", "next"], coach.ask, me))
-    app.add_handler(CommandHandler("fehler", coach.mistakes, me))
-    app.add_handler(CommandHandler("tabellen", coach.tables, me))
-    app.add_handler(MessageHandler(me & (filters.VOICE | filters.TEXT & ~filters.COMMAND), coach.answer))
-    # these buttons exist only in the owner's chat
-    app.add_handler(CallbackQueryHandler(coach.ask, "^coach:next$"))
+def register(app, db, teacher, owner: str):
+    me = int(owner) if re.fullmatch(r"\d+", owner or "") else 0
+    coach, private = Coach(db, teacher, me), filters.ChatType.PRIVATE
+    app.add_handler(CommandHandler("fehler", coach.mistakes, private))
+    app.add_handler(CommandHandler("tabellen", coach.tables, private))
+    app.add_handler(CommandHandler("loeschen", coach.forget, private))
+    app.add_handler(MessageHandler(private & filters.COMMAND, coach.ask))  # /start, /next
+    app.add_handler(MessageHandler(private & (filters.VOICE | filters.TEXT), coach.answer))
     app.add_handler(CallbackQueryHandler(coach.tables, "^coach:table:"))
+    app.add_handler(CallbackQueryHandler(coach.ask))
     return coach
-
-
-async def set_commands(bot, owner: str):
-    """The owner's own command list; everybody else keeps the general one."""
-    await bot.set_my_commands([BotCommand(*c) for c in COMMANDS], scope=BotCommandScopeChat(int(owner)))

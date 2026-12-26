@@ -34,5 +34,5 @@ jobs:
           TELEGRAM_TOKEN: "dummy"
           GEMINI_API_KEY: "dummy"
         run: |
-          python -c "import adaptive; import gemini_client; import database; import database_dynamo"
+          python -c "import coach, database"
           echo "All imports OK"

@@ -12,6 +12,7 @@ import pytest
 def entry(monkeypatch):
     monkeypatch.setenv("TELEGRAM_TOKEN", "1:abc")
     monkeypatch.setenv("GEMINI_API_KEY", "dummy")
+    monkeypatch.delenv("ADMIN_CHAT_ID", raising=False)
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
     from telegram.ext import Application
 
@@ -22,7 +23,7 @@ def entry(monkeypatch):
     sys.modules.pop("lambda_handler", None)
     module = importlib.import_module("lambda_handler")
     seen, done = set(), []
-    monkeypatch.setattr(module._db, "first_time", lambda i: i not in seen and not seen.add(i))
+    monkeypatch.setattr(module._db, "once", lambda i: i not in seen and not seen.add(i))
 
     async def process(body):
         done.append(body["update_id"])
@@ -45,14 +46,8 @@ def test_only_telegram_gets_in_and_repeats_are_ignored(entry):
     assert done == [5]
 
 
-def test_matching_questions_keep_their_letter():
-    """Both matching types failed always: the letter was replaced by the option text and then refused."""
-    source = open("gemini_client.py").read()
-    assert '"text_heading_matching", "situation_matching")\n        and isinstance(data.get("correct_answer")' in source
-
-
 def test_the_evening_schedule_works_without_an_owner_and_cannot_be_called_from_outside(entry):
     module, _ = entry
-    module._application.bot_data["coach"] = None
+    assert module._coach.owner == 0
     assert module.lambda_handler({"evening_question": True}, None)["statusCode"] == 200
     assert module.lambda_handler({"body": '{"evening_question": true}', "headers": {}}, None)["statusCode"] == 403
