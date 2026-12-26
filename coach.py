@@ -395,8 +395,9 @@ def to_mp3(sound: bytes) -> bytes:
     """24 kHz mono samples (with or without a WAV header) as MP3, which Telegram plays as a voice message."""
     import lameenc
 
-    if sound[:4] == b"RIFF":
-        sound = sound[sound.index(b"data") + 8 :]
+    if sound[:4] == b"RIFF":  # only the audio itself: Google puts a signature behind it, which would be heard as noise
+        start = sound.index(b"data") + 8
+        sound = sound[start : start + int.from_bytes(sound[start - 4 : start], "little")]
     encoder = lameenc.Encoder()
     encoder.set_bit_rate(64)
     encoder.set_in_sample_rate(24000)
