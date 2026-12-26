@@ -9,6 +9,7 @@
 - Asks an open question about everyday life, or takes anything you send: voice message or text.
 - Shows what you said, the corrected version (also as audio to repeat), an explanation of every mistake (the most important one with examples) and the matching grammar table.
 - Remembers 12 kinds of mistakes. Each comes back with a new question after 2, 7 and 21 days; three right answers in a row = learned.
+- Answers questions about German, also about its last replies ("more examples, please"): it remembers three exchanges for a day.
 - No multiple choice, no points, no streaks.
 
 | Command | |

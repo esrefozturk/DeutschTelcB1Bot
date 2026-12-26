@@ -40,6 +40,7 @@ CHECKS_PER_DAY = 3  # old mistakes per day, so a long break never ends in a pile
 MAX_VOICE_SECONDS = 120
 FREE_ANSWERS_PER_DAY = 200  # of all people without approval together: the most a day can cost
 MAX_TEXT = 1500
+TALK = 3  # exchanges remembered for a day, for "more examples, please"
 MAX_RULES = 5  # explained in one reply; everything is corrected
 
 # kind: (name shown, what it is, tables that may explain it; the first is the default). Most important first.
@@ -115,6 +116,7 @@ with open(os.path.join(HERE, "coach_questions.json"), encoding="utf-8") as _f:
 
 PROMPT = """You are a warm, patient German teacher talking with an adult learner (level A2-B1). {source}
 {context}
+{talk}
 Return JSON:
 - "heard": {heard}
 - "reaction": one or two short sentences in simple German (Sie) that react to WHAT was said, as a friendly person in a conversation would: pick up a detail, be specific. No praise of the German, no question, no correction, nothing invented about yourself. If the learner made a mistake with a word, use it correctly here.
@@ -130,12 +132,16 @@ Return JSON:
   - "sure": false if you could not hear clearly whether the learner really said it wrong (for example den or dem)
   {ignore}
 - "used": the kinds of which the message contains at least one clearly CORRECT example.
-- "answer": usually "". Only if the message is a question to you as the teacher (for example "what is the difference between als and wenn?"), answer it in simple English, at most 120 words, with two or three German examples, and leave "mistakes" empty.
+- "answer": usually "". Only if the message is a question or a request to you as the teacher (for example "what is the difference between als and wenn?", or about your last reply: "why?", "more examples, please", "noch ein Beispiel"), answer it in simple English, at most 120 words, with two or three German examples. If the question itself is a German sentence, also list ITS mistakes as usual, but never words that the learner only quotes to ask about them. For a question in another language "mistakes" is empty.
 - "natural": usually "". If "corrected" is right but a native speaker would normally say one part differently, one short tip in simple English with the German phrase (at most 25 words).
 
 Kinds:
 {kinds}
 Tables: {tables}"""
+TALKED = """Your last messages with this learner, oldest first. Use them ONLY to understand a question about them. Do not correct them again. Learners often repeat the same mistake: never assume that the new message is right because you explained it before.
+<earlier>
+{lines}
+</earlier>"""
 SAID = "The audio is a voice message of the learner. Learners make mistakes, and the mistakes are what we need."
 HEARD = (
     "word for word what was really said. Do NOT repair anything: keep wrong articles, wrong endings, wrong verb forms, "
@@ -301,6 +307,15 @@ def reply_text(result: dict, voice: bool, end: str = "") -> str:
     return "\n".join(lines)
 
 
+def exchange(result: dict) -> list:
+    """What is remembered of one message and its reply."""
+    reply = result["answer"] or "\n".join(
+        [f"Corrected: {result['corrected']}"]
+        + [f"{m['wrong']} -> {m['right']}: {m['why']}" for m in result["mistakes"]]
+    )
+    return [result["heard"][:500], reply[:900]]
+
+
 def explanation_text(result: dict, main, learned: list) -> str:
     """The second message: all mistakes by rule, the most important one first and with examples."""
     rules = {main["kind"]: []} if main else {}
@@ -353,7 +368,7 @@ HELLO = """Hallo! Sprechen oder schreiben Sie einfach auf Deutsch. Ich korrigier
 
 <i>Answer my question by voice or text, or send me anything in German. Your mistakes come back a few days later with a new question.{limit}
 
-Google Gemini checks your messages. I save only your mistakes, your name and your progress, no recordings. /loeschen deletes everything.</i>"""
+Google Gemini checks your messages. I save your mistakes, your name and your progress, and our last messages for about a day so you can ask about them. No recordings. /loeschen deletes everything.</i>"""
 NEXT = InlineKeyboardMarkup([[InlineKeyboardButton("➡️ Nächste Frage", callback_data="coach:next")]])
 
 
@@ -392,10 +407,11 @@ class Teacher:
                 if i == len(models) - 1:
                     raise
 
-    async def check(self, text: str = "", audio: bytes = b"", question: str = "") -> dict:
+    async def check(self, text: str = "", audio: bytes = b"", question: str = "", talk: list = ()) -> dict:
         prompt = PROMPT.format(
             source=SAID if audio else "The learner wrote a message.",
             context=f"It is probably the answer to: {question}" if question else "",
+            talk=TALKED.format(lines="\n".join(f"Learner: {a}\nYou: {b}" for a, b in talk)) if talk else "",
             heard=HEARD if audio else "the message exactly as written, with all mistakes",
             ignore="Do not report pronunciation, spelling or commas."
             if audio
@@ -503,9 +519,10 @@ class Coach:
         await context.bot.send_chat_action(chat, "typing")
         state = self.db.get_coach(chat)
         question = (state.get("question") or {}).get("text", "")
+        talk = self.db.get_talk(chat)
         try:
             audio = bytes(await (await context.bot.get_file(voice.file_id)).download_as_bytearray()) if voice else b""
-            result = await self.teacher.check(text=message.text or "", audio=audio, question=question)
+            result = await self.teacher.check(text=message.text or "", audio=audio, question=question, talk=talk)
         except Exception as exc:
             logger.error("coach: check failed: %s", type(exc).__name__)
             result = None
@@ -516,11 +533,19 @@ class Coach:
             await context.bot.send_message(chat, sorry + " Bitte schicken Sie es noch einmal.")
             return
 
+        self.db.set_talk(chat, (talk + [exchange(result)])[-TALK:])
         new_day(state, today())
         state["last"] = str(today())
         if result["answer"]:  # a question to the teacher; the bot's own question stays open
+            open_question, state["question"] = state.get("question"), None
+            mistake = pick_mistake(result, state)
+            remember(result, state, today())
+            state["question"] = open_question
             self.db.set_coach(chat, state)
             await context.bot.send_message(chat, reply_text(result, False), parse_mode="HTML")
+            if mistake:
+                text = f"✏️ Ihre Frage: {bold_changes(result['heard'], result['corrected'])}\n\n"
+                await context.bot.send_message(chat, text + explanation_text(result, mistake, []), parse_mode="HTML")
             return
         mistake = pick_mistake(result, state)
         learned = remember(result, state, today())

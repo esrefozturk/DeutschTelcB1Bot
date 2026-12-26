@@ -203,7 +203,7 @@ class Bot:
 
 class Db:
     def __init__(self, state=None, approved=True):
-        self.state, self.approved, self.names, self.answers = state or {}, approved, set(), 0
+        self.state, self.approved, self.names, self.answers, self.talk = state or {}, approved, set(), 0, []
 
     def get_coach(self, _):
         return json.loads(json.dumps(self.state))
@@ -216,6 +216,12 @@ class Db:
 
     def once(self, name, days=1):
         return name not in self.names and not self.names.add(name)
+
+    def get_talk(self, _):
+        return self.talk
+
+    def set_talk(self, _, talk):
+        self.talk = talk
 
     def undo(self, name):
         self.names.discard(name)
@@ -275,7 +281,7 @@ def test_all_right_is_short():
 def test_the_teacher_is_told_the_question_but_not_the_mistake_being_checked():
     t = Teacher(result())
     send(t, Db({"question": {"text": "Wem haben Sie geholfen?", "kind": "case"}, "mistakes": {}}), seconds=3)
-    assert t.calls == [{"text": "", "audio": b"ogg", "question": "Wem haben Sie geholfen?"}]
+    assert t.calls == [{"text": "", "audio": b"ogg", "question": "Wem haben Sie geholfen?", "talk": []}]
 
 
 def test_a_failure_keeps_the_question_and_long_messages_are_refused():
@@ -354,7 +360,7 @@ def test_every_message_finds_its_handler_and_groups_find_none():
 
 
 def test_the_prompt_has_no_open_placeholders():
-    text = coach.PROMPT.format(source="", context="", heard="", ignore="", kinds="", tables="")
+    text = coach.PROMPT.format(source="", context="", talk="", heard="", ignore="", kinds="", tables="")
     assert not re.search(r"\{\w+\}", text)
 
 
@@ -405,3 +411,33 @@ def test_a_model_that_hangs_is_replaced_by_the_next_one(monkeypatch):
         return model
 
     assert asyncio.run(coach.Teacher("key")._first(("hangs", "works"), ask)) == "works"
+
+
+def test_the_last_three_exchanges_are_remembered_with_their_corrections():
+    db, teacher = Db(), Teacher(result(mistake("case")))
+    for _ in range(4):
+        send(teacher, db, text="Ich fahre mit den Zug")
+    assert [len(c["talk"]) for c in teacher.calls] == [0, 1, 2, 3] and len(db.talk) == 3
+    assert db.talk[0][0] == "Ich fahre mit den Zug" and "mit den Zug -> mit dem Zug: rule of case" in db.talk[0][1]
+    send(Teacher(result(answer="Because mit takes the dative.")), db, text="why?")
+    assert db.talk[-1][1] == "Because mit takes the dative."
+
+
+def test_mistakes_in_a_german_question_are_saved_and_the_bots_own_question_stays_open():
+    pending = {"text": "Wem haben Sie geholfen?", "kind": "case"}
+    db = Db(
+        {"question": pending, "mistakes": {"case": {"seen": 1, "step": 1, "due": str(coach.today()), "examples": []}}}
+    )
+    r = result(
+        mistake("verb_position", wrong="Warum das ist", right="Warum ist das"), used=["case"], answer="Because ..."
+    )
+    sent, _ = send(Teacher(r), db, text="Warum das ist mit dem Zug?")
+    assert [s[0] for s in sent] == ["send_message", "send_message"]
+    assert sent[0][1] == "Because ..." and "Warum das ist" in sent[1][1]
+    assert db.state["question"] == pending and "verb_position" in db.state["mistakes"]
+    assert db.state["mistakes"]["case"]["step"] == 1  # a question is not the answer to the bot's question
+
+
+def test_a_question_without_german_mistakes_gets_only_the_answer():
+    sent, db = send(Teacher(result(answer="Because ...")), text="why?")
+    assert len(sent) == 1 and not db.state["mistakes"]
