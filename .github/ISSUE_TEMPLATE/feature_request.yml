@@ -38,8 +38,7 @@ body:
       options:
         - Question generation / AI
         - User experience / UI
-        - Performance / spaced repetition
-        - Exam mode
+        - Mistakes coming back
         - Reminders / notifications
         - Infrastructure / deployment
         - Other

@@ -25,14 +25,14 @@ Parameters:
   AdminChatId:
     Type: String
     Default: ""
-    Description: "Telegram user_id of the admin who receives quota requests"
+    Description: "Telegram user_id of the owner: no limit, evening question"
 
 # ── Globals ───────────────────────────────────────────────────────────────────
 Globals:
   Function:
     Runtime: python3.12
-    Timeout: 120         # Gemini can be slow; reminder runs loop over all users
-    MemorySize: 512      # Enough headroom for the ML libraries
+    Timeout: 120         # Gemini can be slow
+    MemorySize: 512      # more memory also means a faster start
     Environment:
       Variables:
         TELEGRAM_TOKEN:    !Ref TelegramToken
@@ -40,8 +40,6 @@ Globals:
         ADMIN_CHAT_ID:     !Ref AdminChatId
         USERS_TABLE:       !Ref UsersTable
         SESSIONS_TABLE:    !Ref SessionsTable
-        PERFORMANCE_TABLE: !Ref PerformanceTable
-        REPORTS_TABLE:     !Ref ReportsTable
 
 # ── Resources ─────────────────────────────────────────────────────────────────
 Resources:
@@ -60,10 +58,6 @@ Resources:
             TableName: !Ref UsersTable
         - DynamoDBCrudPolicy:
             TableName: !Ref SessionsTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref PerformanceTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ReportsTable
       Events:
         WebhookPost:
           Type: Api
@@ -71,7 +65,7 @@ Resources:
             RestApiId: !Ref BotApi
             Path: /webhook
             Method: POST
-        EveningQuestion:  # coach mode: one question for the owner, only if there was no practice that day
+        EveningQuestion:  # one question for the owner, only if there was no practice that day
           Type: ScheduleV2
           Properties:
             ScheduleExpression: cron(0 19 * * ? *)
@@ -116,7 +110,7 @@ Resources:
     Properties:
       TableName: !Sub "DeutschBotSessions-${Stage}"
       BillingMode: PAY_PER_REQUEST
-      # Auto-delete stale sessions after 30 days
+      # rows with a ttl (seen updates, answers of the day) delete themselves
       TimeToLiveSpecification:
         AttributeName: ttl
         Enabled: true
@@ -125,39 +119,6 @@ Resources:
           AttributeType: S
       KeySchema:
         - AttributeName: user_id
-          KeyType: HASH
-
-  PerformanceTable:
-    Type: AWS::DynamoDB::Table
-    DeletionPolicy: Retain
-    Properties:
-      TableName: !Sub "DeutschBotPerformance-${Stage}"
-      BillingMode: PAY_PER_REQUEST
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
-      AttributeDefinitions:
-        - AttributeName: user_id
-          AttributeType: S
-        - AttributeName: topic_subtopic
-          AttributeType: S
-      KeySchema:
-        - AttributeName: user_id
-          KeyType: HASH
-        - AttributeName: topic_subtopic
-          KeyType: RANGE
-
-
-  ReportsTable:
-    Type: AWS::DynamoDB::Table
-    DeletionPolicy: Retain
-    Properties:
-      TableName: !Sub "DeutschBotReports-${Stage}"
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: report_id
-          AttributeType: S
-      KeySchema:
-        - AttributeName: report_id
           KeyType: HASH
 
 # ── Outputs ───────────────────────────────────────────────────────────────────

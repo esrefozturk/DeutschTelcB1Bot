@@ -117,10 +117,10 @@ def test_the_table_fits_the_kind_whatever_the_model_says():
 def test_changed_words_are_bold_and_text_is_escaped():
     assert coach.bold_changes("ich fahre mit den Zug", "Ich fahre mit dem Zug.") == "Ich fahre mit <b>dem</b> Zug."
     text = coach.reply_text(
-        result(mistake("case", wrong="<b>"), heard="a < b"), mistake("case", wrong="<b>"), [], True, True
+        result(mistake("case", wrong="<b>"), heard="a < b"), mistake("case", wrong="<b>"), [], True, coach.DONE
     )
     assert "a &lt; b" in text and "✗ &lt;b&gt;" in text and "Fertig" in text
-    assert coach.reply_text(result(), None, [], False, False) == "✅ Alles richtig."
+    assert coach.reply_text(result(), None, [], False) == "✅ Alles richtig."
 
 
 def test_the_models_answer_is_cleaned():
@@ -142,6 +142,9 @@ def test_samples_and_wav_become_mp3():
     assert coach.to_mp3(header + samples + signature) == coach.to_mp3(samples)
 
 
+USER = NS(id=1, username="", first_name="")
+
+
 class Bot:
     def __init__(self):
         self.sent = []
@@ -158,14 +161,27 @@ class Bot:
 
 
 class Db:
-    def __init__(self, state=None):
-        self.state = state or {}
+    def __init__(self, state=None, approved=True):
+        self.state, self.approved, self.names, self.answers = state or {}, approved, set(), 0
 
     def get_coach(self, _):
         return json.loads(json.dumps(self.state))
 
     def set_coach(self, _, state):
         self.state = state
+
+    def seen(self, *_):
+        return self.approved
+
+    def once(self, name, days=1):
+        return name not in self.names and not self.names.add(name)
+
+    def undo(self, name):
+        self.names.discard(name)
+
+    def count(self, name):
+        self.answers += 1
+        return self.answers
 
 
 class Teacher:
@@ -187,7 +203,9 @@ class Teacher:
 def send(teacher, db=None, text=None, seconds=0):
     bot, db = Bot(), db or Db()
     voice = NS(duration=seconds, file_id="f") if seconds else None
-    update = NS(effective_chat=NS(id=1), effective_message=NS(text=text, voice=voice), callback_query=None)
+    update = NS(
+        effective_chat=NS(id=1), effective_user=USER, effective_message=NS(text=text, voice=voice), callback_query=None
+    )
     asyncio.run(coach.Coach(db, teacher).answer(update, NS(bot=bot)))
     return bot.sent, db
 
@@ -224,24 +242,70 @@ def test_a_failure_keeps_the_question_and_long_messages_are_refused():
     assert "zu lang" in sent[0][1] and not t.calls
 
 
-def test_nothing_is_registered_without_an_owner():
-    app = NS(add_handler=lambda h: pytest.fail("registered"))
-    assert coach.register(app, None, "k", "", teacher=1) is None
+def ask(db, owner=0):
+    bot = Bot()
+    update = NS(effective_chat=NS(id=1), effective_user=USER, callback_query=None)
+    asyncio.run(coach.Coach(db, None, owner).ask(update, NS(bot=bot)))
+    return [s[1] for s in bot.sent]
 
 
-def test_only_the_owner_reaches_the_coach():
+def test_without_approval_there_is_one_answer_a_day():
+    db, teacher = Db(approved=False), Teacher(result(mistake("case")))
+    assert "one answer per day" in ask(db)[0]
+    sent, _ = send(teacher, db, text="Ich fahre mit den Zug")
+    assert coach.TOMORROW in sent[0][1] and all(not s[2].get("reply_markup") for s in sent)
+    sent, _ = send(teacher, db, text="Noch einmal")
+    assert sent[0][1] == coach.USED_UP and len(teacher.calls) == 1
+    assert ask(db) == [coach.USED_UP]
+
+
+def test_a_failed_answer_does_not_use_up_the_day():
+    db = Db(approved=False)
+    send(Teacher(RuntimeError()), db, text="Hallo")
+    sent, _ = send(Teacher(result()), db, text="Hallo")
+    assert "Alles richtig" in sent[0][1]
+
+
+def test_all_free_answers_together_have_a_limit_but_approved_people_do_not():
+    db, teacher = Db(approved=False), Teacher(result())
+    db.answers = coach.FREE_ANSWERS_PER_DAY
+    assert send(teacher, db, text="Hallo")[0][0][1] == coach.FULL and not teacher.calls
+    db.approved = True
+    for _ in range(3):
+        assert "Alles richtig" in send(teacher, db, text="Hallo")[0][0][1]
+
+
+def test_the_owner_has_no_limit_and_hears_nothing_about_one():
+    assert "one answer per day" not in ask(Db(approved=False), owner=1)[0]
+
+
+def test_deleting_needs_a_yes():
+    gone, bot = [], Bot()
+    c = coach.Coach(NS(forget=gone.append), None)
+    update = NS(effective_chat=NS(id=1), effective_user=USER)
+    asyncio.run(c.forget(update, NS(bot=bot, args=[])))
+    assert not gone
+    asyncio.run(c.forget(update, NS(bot=bot, args=["ja"])))
+    assert gone == [1]
+
+
+def test_every_message_finds_its_handler_and_groups_find_none():
     handlers = []
-    coach.register(NS(add_handler=handlers.append), None, "k", "42", teacher=1)
-    from telegram import Chat, Message, Update, User
+    coach.register(NS(add_handler=handlers.append), None, None, "42")
+    from telegram import Chat, Message, MessageEntity, Update, User
 
-    def update(uid):
-        chat = Chat(uid, "private")
-        return Update(
-            1, message=Message(1, datetime.datetime.now(), chat, from_user=User(uid, "x", False), text="Hallo")
+    def handler(text, kind="private"):
+        entities = [MessageEntity("bot_command", 0, len(text))] if text[0] == "/" else []
+        message = Message(
+            1, datetime.datetime.now(), Chat(5, kind), from_user=User(5, "x", False), text=text, entities=entities
         )
+        message.set_bot(NS(username="bot"))
+        found = [h for h in handlers if h.check_update(Update(1, message=message)) not in (None, False)]
+        return found[0].callback.__name__ if found else None
 
-    assert any(h.check_update(update(42)) for h in handlers)
-    assert not any(h.check_update(update(43)) for h in handlers)
+    texts = ["/start", "/next", "/exam", "/fehler", "/tabellen", "/loeschen", "Hallo"]
+    assert [handler(t) for t in texts] == ["ask", "ask", "ask", "mistakes", "tables", "forget", "answer"]
+    assert handler("Hallo", "group") is None
 
 
 def test_the_prompt_has_no_open_placeholders():
@@ -251,7 +315,7 @@ def test_the_prompt_has_no_open_placeholders():
 
 def test_a_changed_text_is_never_called_right():
     r = result(heard="Ich gehe Hause", corrected="Ich gehe nach Hause")
-    assert "Alles richtig" not in coach.reply_text(r, None, [], False, False)
+    assert "Alles richtig" not in coach.reply_text(r, None, [], False)
 
 
 def test_a_wrong_word_is_not_scheduled_but_politeness_is():
