@@ -136,9 +136,10 @@ def test_the_models_answer_is_cleaned():
 
 def test_samples_and_wav_become_mp3():
     samples = b"\0\1" * 24000
-    header = b"RIFF" + b"\0" * 32 + b"data" + b"\0" * 4
+    header = b"RIFF" + b"\0" * 32 + b"data" + len(samples).to_bytes(4, "little")
+    signature = b"C2PA" + b"\x9c\x35" * 3000  # was heard as noise at the end of every message
     assert coach.to_mp3(samples)[0] == 0xFF
-    assert coach.to_mp3(header + samples) == coach.to_mp3(samples)
+    assert coach.to_mp3(header + samples + signature) == coach.to_mp3(samples)
 
 
 class Bot:
