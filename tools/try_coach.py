@@ -105,14 +105,16 @@ async def main():
             "mistakes": {kind: {"seen": 1, "step": 0, "due": str(day), "examples": []}} if kind != "open" else {},
         }
         m = coach.pick_mistake(r, state)
-        coach.remember(r, state, day)
+        learned = coach.remember(r, state, day)
         size = len(await teacher.speak(r["corrected"])) if r["mistakes"] else 0
         steps = {k: (v["step"], v["due"]) for k, v in state["mistakes"].items()}
         return [
             f"## {i + 1}. {'voice' if voice else 'text'} | checked: {kind} | {question}",
             f"SAID: {answer}",
             "",
-            coach.reply_text(r, m, [], voice, False),
+            coach.reply_text(r, voice),
+            "",
+            coach.explanation_text(r, m, learned),
             "",
             f"TABLE: {coach.table_for(m) if m else '-'}",
             f"ALL: {[(x['kind'], x['wrong'], x['right'], x['sure']) for x in r['mistakes']]}",

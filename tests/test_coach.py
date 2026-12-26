@@ -24,7 +24,8 @@ def mistake(kind, wrong="mit den Zug", right="mit dem Zug", sure=True, table="")
         "kind": kind,
         "wrong": wrong,
         "right": right,
-        "why": "mit always takes the dative",
+        "why": f"rule of {kind}",
+        "examples": [f"Beispiel {kind} {n}" for n in (1, 2, 3)],
         "table": table,
         "sure": sure,
     }
@@ -32,7 +33,15 @@ def mistake(kind, wrong="mit den Zug", right="mit dem Zug", sure=True, table="")
 
 def result(*mistakes, used=(), heard="", corrected="Ich fahre mit dem Zug", answer=""):
     heard = heard or ("Ich fahre mit den Zug" if mistakes else corrected)
-    return {"heard": heard, "corrected": corrected, "mistakes": list(mistakes), "used": list(used), "answer": answer}
+    return {
+        "heard": heard,
+        "corrected": corrected,
+        "mistakes": list(mistakes),
+        "used": list(used),
+        "answer": answer,
+        "reaction": "",
+        "natural": "",
+    }
 
 
 def test_every_kind_has_questions_and_every_table_a_picture():
@@ -116,11 +125,43 @@ def test_the_table_fits_the_kind_whatever_the_model_says():
 
 def test_changed_words_are_bold_and_text_is_escaped():
     assert coach.bold_changes("ich fahre mit den Zug", "Ich fahre mit dem Zug.") == "Ich fahre mit <b>dem</b> Zug."
-    text = coach.reply_text(
-        result(mistake("case", wrong="<b>"), heard="a < b"), mistake("case", wrong="<b>"), [], True, coach.DONE
+    r = result(mistake("case", wrong="<b>"), heard="a < b") | {"reaction": "Kaffee & Kuchen!"}
+    text = coach.reply_text(r, True, coach.DONE)
+    assert text.startswith("Kaffee &amp; Kuchen!") and "a &lt; b" in text and "Fertig" in text
+    assert "✗ &lt;b&gt;" in coach.explanation_text(r, r["mistakes"][0], [])
+    assert coach.reply_text(result(), False) == "✅ Alles richtig."
+
+
+def test_all_mistakes_are_explained_by_rule_with_the_main_one_first_and_only_there_examples():
+    a, b, c = mistake("verb_form", wrong="er geh"), mistake("case"), mistake("case", wrong="mit den Bus")
+    c["why"] = ""
+    text = coach.explanation_text(result(a, b, c), b, ["perfekt"])
+    blocks = text.split("\n\n")
+    assert "mit den Zug" in blocks[0] and "mit den Bus" in blocks[0] and blocks[0].count("rule of case") == 1
+    assert "Beispiel case 2" in blocks[0] and "Beispiel case 3" not in text
+    assert "rule of verb_form" in blocks[1] and "Beispiel verb_form" not in text and "Gelernt" in blocks[2]
+
+
+def test_a_mistake_that_was_not_heard_clearly_is_only_mentioned():
+    text = coach.explanation_text(result(mistake("case", sure=False)), None, [])
+    assert "Not sure" in text and "rule of" not in text
+    assert coach.explanation_text(result(), None, []) == ""
+
+
+def test_even_the_longest_reply_fits_into_telegram_messages():
+    long = [mistake(k, wrong="w" * 60, right="r" * 60) for k in coach.KINDS]
+    for m in long:
+        m.update(why="y" * 900, examples=["e" * 400] * 3)
+    r = coach._clean(
+        result(*long, heard="ä " * 750, corrected="ö " * 750) | {"reaction": "x" * 900, "natural": "n" * 900}
     )
-    assert "a &lt; b" in text and "✗ &lt;b&gt;" in text and "Fertig" in text
-    assert coach.reply_text(result(), None, [], False) == "✅ Alles richtig."
+    import re
+
+    plain = [
+        re.sub("<[^>]+>", "", p)
+        for p in (coach.reply_text(r, True, coach.DONE), coach.explanation_text(r, r["mistakes"][0], []))
+    ]
+    assert all(len(p) < 4096 for p in plain)
 
 
 def test_the_models_answer_is_cleaned():
@@ -212,14 +253,18 @@ def send(teacher, db=None, text=None, seconds=0):
 
 def test_a_voice_message_gets_text_table_and_audio_with_the_next_button():
     sent, db = send(Teacher(result(mistake("case", table="preposition_case"))), seconds=5)
-    assert [s[0] for s in sent] == ["send_message", "send_photo", "send_voice"]
-    assert "🎤 Ich fahre mit den Zug" in sent[0][1] and sent[2][2]["reply_markup"] is coach.NEXT
+    assert [s[0] for s in sent] == ["send_message", "send_message", "send_photo", "send_voice"]
+    assert (
+        "🎤 Ich fahre mit den Zug" in sent[0][1]
+        and "rule of case" in sent[1][1]
+        and sent[3][2]["reply_markup"] is coach.NEXT
+    )
     assert "case" in db.state["mistakes"]
 
 
 def test_without_audio_the_correction_still_arrives_with_the_button():
     sent, _ = send(Teacher(result(mistake("case")), mp3=b""), text="Ich fahre mit den Zug")
-    assert [s[0] for s in sent] == ["send_message", "send_photo", "edit_message_reply_markup"]
+    assert [s[0] for s in sent] == ["send_message", "send_message", "send_photo", "edit_message_reply_markup"]
 
 
 def test_all_right_is_short():
@@ -315,7 +360,7 @@ def test_the_prompt_has_no_open_placeholders():
 
 def test_a_changed_text_is_never_called_right():
     r = result(heard="Ich gehe Hause", corrected="Ich gehe nach Hause")
-    assert "Alles richtig" not in coach.reply_text(r, None, [], False)
+    assert "Alles richtig" not in coach.reply_text(r, False)
 
 
 def test_a_wrong_word_is_not_scheduled_but_politeness_is():

@@ -1,13 +1,13 @@
 <div align="center">
   <img src="assets/profile.png" alt="DeutschTelcB1Bot" width="120">
   <h1>DeutschTelcB1Bot</h1>
-  <p>Speak or write German freely on Telegram, and get your most important mistake explained: <a href="https://t.me/DeutschTelcB1Bot">@DeutschTelcB1Bot</a></p>
+  <p>Speak or write German freely on Telegram, and get your mistakes explained: <a href="https://t.me/DeutschTelcB1Bot">@DeutschTelcB1Bot</a></p>
 </div>
 
 ## What it does
 
 - Asks an open question about everyday life, or takes anything you send: voice message or text.
-- Shows what you said, the corrected version (also as audio to repeat), the **one** most important mistake and the matching grammar table.
+- Shows what you said, the corrected version (also as audio to repeat), an explanation of every mistake (the most important one with examples) and the matching grammar table.
 - Remembers 12 kinds of mistakes. Each comes back with a new question after 2, 7 and 21 days; three right answers in a row = learned.
 - No multiple choice, no points, no streaks.
 
