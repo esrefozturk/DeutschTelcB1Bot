@@ -5,12 +5,7 @@ Two public coroutines:
   generate_question(topic, subtopic, question_type, difficulty, context) -> dict
   evaluate_answer(question_data, user_answer)                             -> dict
 
-Model fallback chain (paid tier-1, only models available on this project):
-  1. gemini-2.5-pro       —   150 RPM /   1 000 RPD (best quality primary)
-  2. gemini-2.5-flash     — 1 000 RPM /  10 000 RPD (fallback)
-  3. gemini-2.5-flash-lite — 4 000 RPM / unlimited RPD (last resort)
-
-If a model returns 429 (quota exhausted), the next one is tried automatically.
+If a model in MODELS returns 429 (quota exhausted), the next one is tried automatically.
 """
 
 import json
@@ -29,12 +24,7 @@ logger = logging.getLogger(__name__)
 # Module-level client — initialised once by init_gemini()
 _client: Optional[genai.Client] = None
 
-# Primary: pro (best quality); fallbacks: flash → flash-lite.
-MODELS: List[str] = [
-    "gemini-2.5-pro",  #   150 RPM /  1 000 RPD — best quality primary
-    "gemini-2.5-flash",  # 1 000 RPM / 10 000 RPD — fallback
-    "gemini-2.5-flash-lite",  # 4 000 RPM / unlimited  — last resort
-]
+MODELS: List[str] = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
 
 
 def init_gemini(api_key: str):
@@ -492,7 +482,7 @@ async def generate_question(
     # sets correct_answer to a letter ("A"/"B"/…) instead of the actual answer
     # text.  Resolve the letter to the full option text when this happens.
     if (
-        data.get("question_type") != "multiple_choice"
+        data.get("question_type") not in ("multiple_choice", "text_heading_matching", "situation_matching")
         and isinstance(data.get("correct_answer"), str)
         and data["correct_answer"].strip().upper() in ("A", "B", "C", "D")
         and data.get("options")

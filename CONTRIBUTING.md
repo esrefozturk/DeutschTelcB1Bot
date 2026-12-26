@@ -51,13 +51,12 @@ Configuration is in `ruff.toml`. The CI will fail if ruff reports errors.
 | File | Purpose |
 |---|---|
 | `bot.py` | Telegram command/message handlers; local polling entry point |
-| `lambda_handler.py` | AWS Lambda entry point (webhook + EventBridge reminders) |
+| `lambda_handler.py` | AWS Lambda entry point (webhook) |
 | `gemini_client.py` | Gemini API: question generation, evaluation, voice eval, hints |
 | `adaptive.py` | Adaptive learning engine: topic selection, SRS, difficulty |
 | `database.py` | SQLite backend (local dev) |
 | `database_dynamo.py` | DynamoDB backend (production Lambda) |
-| `template.yaml` | AWS SAM infrastructure (Lambda, API Gateway, DynamoDB, EventBridge) |
-| `deploy.sh` | One-command manual build + deploy + webhook registration |
+| `template.yaml` | AWS SAM infrastructure (Lambda, API Gateway, DynamoDB) |
 
 ## Reporting issues
 

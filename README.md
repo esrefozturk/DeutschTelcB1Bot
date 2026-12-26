@@ -14,10 +14,13 @@
 - **Hints** — tap 🔍 Get Hint for an instant nudge without seeing the answer (1 per question, pre-generated)
 - **Voice answers** 🎤 — send a voice message instead of typing; Gemini transcribes and evaluates it in one call
 - **Explain More** — after any answer, get a deep AI explanation of the grammar rule
-- **Exam simulation** — `/exam` runs a balanced 20-question TELC B1 practice test with a graded summary
 - **Progress stats** — `/stats` shows accuracy, avg score, streak, and your top weak areas
-- **Inactivity reminders** — hourly nudge (10:00–22:00 UTC) if you haven't practiced in 4 hours
-- **Weekly summary** — sent every Sunday with your stats and focus areas
+
+### Coach mode (owner only, `coach.py`)
+
+Free speaking or writing instead of quiz questions: the bot asks an open question, or you send any voice message or text.
+It shows what you said, the corrected version (also as audio), the one most important mistake and the matching grammar table.
+Each kind of mistake comes back with a new question after 2, 7 and 21 days. Commands: `/next`, `/fehler`, `/tabellen`.
 
 ### Topics covered
 
@@ -34,8 +37,6 @@
 |---|---|
 | `/start` | Welcome message + first question |
 | `/next` | Get a new practice question immediately |
-| `/exam` | Start a 20-question TELC B1 practice test |
-| `/cancel` | Cancel an exam in progress |
 | `/stats` | Performance summary, streak, and weak areas |
 | `/topic [name]` | Browse topics or focus on a specific one |
 | `/pause` | Stop daily reminders (type `/next` to re-enable) |
@@ -49,8 +50,8 @@
 Telegram  ──POST──►  API Gateway  ──►  AWS Lambda (Python 3.12)
                                             │
                                ┌────────────┼────────────┐
-                          DynamoDB      Gemini API    EventBridge
-                        (3 tables)    (questions +   (reminders)
+                          DynamoDB      Gemini API
+                        (3 tables)    (questions +
                                        evaluation)
 ```
 
@@ -59,10 +60,9 @@ Telegram  ──POST──►  API Gateway  ──►  AWS Lambda (Python 3.12)
 | Bot runtime | AWS Lambda |
 | HTTP trigger | API Gateway (webhook) |
 | User state + streaks | DynamoDB — Users table |
-| Session / pending question / exam state | DynamoDB — Sessions table |
+| Session / pending question | DynamoDB — Sessions table |
 | Performance tracking (SRS) | DynamoDB — Performance table |
-| Question generation + evaluation | Google Gemini (2.5 Pro, with Flash fallback) |
-| Scheduled reminders | EventBridge hourly rules |
+| Question generation + evaluation | Google Gemini (3.8 Flash, with 3.5 as fallback) |
 
 ---
 
@@ -97,39 +97,15 @@ python bot.py
 
 ### Deploy
 
-```bash
-cp .env.example .env
-# fill in TELEGRAM_TOKEN and GEMINI_API_KEY
-
-./deploy.sh
-```
-
-The script will:
-1. Run `sam build` — packages Lambda with all Python dependencies
-2. Create an S3 bucket for SAM artifacts
-3. Run `sam deploy` — creates the CloudFormation stack with all resources
-4. Call `set_webhook.py` — registers the API Gateway URL with Telegram
-
-### Subsequent deploys (after code changes)
-
-Merging to `main` automatically deploys via GitHub Actions — no manual step needed.
-
-For manual deploys or self-hosted forks:
-
-```bash
-./deploy.sh --no-guided
-```
+Merging to `main` tests, builds and deploys through GitHub Actions (`.github/workflows/deploy.yml`, region us-east-1).
+A fork needs these repository secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `TELEGRAM_TOKEN`, `GEMINI_API_KEY`, `ADMIN_CHAT_ID`.
+After the first deploy, register the address once: `python set_webhook.py <WebhookUrl from the stack outputs>`.
+It also gives Telegram the secret word that `lambda_handler.py` checks on every call.
 
 ### View live logs
 
 ```bash
 aws logs tail /aws/lambda/DeutschTelcBot-prod --follow
-```
-
-### Tear down
-
-```bash
-./deploy.sh --delete
 ```
 
 ---
@@ -139,13 +115,15 @@ aws logs tail /aws/lambda/DeutschTelcBot-prod --follow
 ```
 .
 ├── bot.py              # Telegram handlers + local polling entry point
-├── lambda_handler.py   # AWS Lambda entry point (webhook + EventBridge)
+├── lambda_handler.py   # AWS Lambda entry point (webhook)
 ├── gemini_client.py    # Gemini API — question generation, evaluation, voice, hints
 ├── adaptive.py         # Adaptive learning engine — topic selection, SRS, difficulty
 ├── database.py         # SQLite backend (local dev)
 ├── database_dynamo.py  # DynamoDB backend (production)
 ├── template.yaml       # AWS SAM infrastructure definition
-├── deploy.sh           # One-command manual build + deploy + webhook registration
+├── coach.py            # Coach mode: free speaking or writing with correction (owner only)
+├── coach_questions.json # Its questions: open ones, and four per kind of mistake
+├── assets/tables/      # Grammar tables it sends (drawn by tools/draw_tables.py)
 ├── set_webhook.py      # Telegram webhook utility
 ├── requirements.txt    # Python dependencies
 ├── ruff.toml           # Linter configuration

@@ -3,7 +3,7 @@
 ## What this project is
 
 Adaptive TELC B1 German learning Telegram bot. Runs on AWS Lambda (webhook mode)
-in production, and locally with Python polling mode. Uses Google Gemini 2.0 Flash
+in production, and locally with Python polling mode. Uses Google Gemini (3.8 Flash)
 for question generation and answer evaluation.
 
 ## Key files
@@ -17,7 +17,8 @@ for question generation and answer evaluation.
 | `database.py` | SQLite backend for local dev. |
 | `database_dynamo.py` | DynamoDB backend for Lambda. **Same public interface** as `database.py` — swap by changing the import. |
 | `template.yaml` | AWS SAM. Defines Lambda + API Gateway + 3 DynamoDB tables. Stage parameter (`prod`/`staging`) suffixes all resource names. |
-| `deploy.sh` | Wraps `sam build` + `sam deploy` + `set_webhook.py`. Reads secrets from `.env`. |
+| `coach.py` | Coach mode for the owner only (ADMIN_CHAT_ID): free voice or text, correction, grammar table, mistakes come back after 2/7/21 days. Gemini listens and corrects; the code decides what is shown and when it returns. |
+| `tools/` | `draw_tables.py`, `draw_logo.py`, `hearing_test.py` (does a model hear mistakes?), `try_coach.py` (real corrections to judge). Run the last two before changing a model or the prompt. |
 | `set_webhook.py` | Pure stdlib — registers/removes Telegram webhook. |
 
 ## Architecture decisions
@@ -42,11 +43,13 @@ Fields: `username`, `first_name`, `created_at`, `is_paused` (0/1), `last_active`
 
 ### `DeutschBotSessions-prod`
 PK: `user_id` (S)
-Fields: `pending_question` (JSON string), `exam_state` (JSON string), `questions_sent`, `updated_at`, `ttl`
+Fields: `pending_question` (JSON string), `questions_sent`, `updated_at`, `ttl`
 
 ### `DeutschBotPerformance-prod`
 PK: `user_id` (S), SK: `topic_subtopic` (S, format: `"grammar#cases"`)
 Fields: `correct`, `incorrect` (ADD atomically), `total_score`, `difficulty` (Decimal 1–5), `review_interval` (SRS days), `last_tested`
+
+Rows of the coach: `coach#<user_id>` (`state`, JSON) and `update#<update_id>` (`ttl`, so that a repeated update is handled once).
 
 ## Adaptive engine
 
@@ -75,7 +78,7 @@ python bot.py         # polling mode, SQLite DB
 ## Redeploy after code changes
 
 ```bash
-./deploy.sh --no-guided
+git switch -c my-change   # then a PR; merging to main deploys
 ```
 
 ## Secrets (never commit)

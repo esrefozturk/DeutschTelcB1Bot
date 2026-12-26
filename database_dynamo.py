@@ -208,24 +208,25 @@ class DynamoDatabase:
             },
         )
 
-    def get_exam_state(self, user_id: int) -> Optional[Dict]:
-        resp = self._sessions.get_item(
-            Key={"user_id": str(user_id)},
-            ProjectionExpression="exam_state",
-        )
-        item = resp.get("Item")
-        if not item or not item.get("exam_state"):
-            return None
-        raw = item["exam_state"]
-        return json.loads(raw) if isinstance(raw, str) else raw
+    # ── Coach mode and duplicate updates (rows of their own in the sessions table) ──
 
-    def set_exam_state(self, user_id: int, state: Optional[Dict]):
-        payload = json.dumps(state) if state is not None else None
-        self._sessions.update_item(
-            Key={"user_id": str(user_id)},
-            UpdateExpression="SET exam_state = :s",
-            ExpressionAttributeValues={":s": payload},
-        )
+    def get_coach(self, user_id: int) -> Dict:
+        item = self._sessions.get_item(Key={"user_id": f"coach#{user_id}"}).get("Item") or {}
+        return json.loads(item.get("state", "{}"))
+
+    def set_coach(self, user_id: int, state: Dict):
+        self._sessions.put_item(Item={"user_id": f"coach#{user_id}", "state": json.dumps(state, ensure_ascii=False)})
+
+    def first_time(self, update_id: int) -> bool:
+        """False if Telegram sends an update again because the first try took longer than the gateway waits (29 s)."""
+        try:
+            self._sessions.put_item(
+                Item={"user_id": f"update#{update_id}", "ttl": int(datetime.now(timezone.utc).timestamp()) + 86400},
+                ConditionExpression="attribute_not_exists(user_id)",
+            )
+            return True
+        except self._sessions.meta.client.exceptions.ConditionalCheckFailedException:
+            return False
 
     def get_questions_sent(self, user_id: int) -> int:
         resp = self._sessions.get_item(

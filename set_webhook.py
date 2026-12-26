@@ -8,6 +8,7 @@ Usage:
   python set_webhook.py --info          — show current webhook info
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -43,12 +44,12 @@ def set_webhook(url: str):
     result = api(
         "setWebhook",
         url=url,
+        secret_token=hashlib.sha256(f"webhook:{TOKEN}".encode()).hexdigest(),  # checked in lambda_handler.py
         max_connections=10,  # Lambda concurrency is usually low for a personal bot
         allowed_updates=[  # only request the update types the bot handles
             "message",
             "callback_query",
         ],
-        drop_pending_updates=True,  # discard any updates queued while bot was offline
     )
     if result.get("ok"):
         print(f"✅  Webhook set:\n    {url}")
