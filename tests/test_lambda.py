@@ -49,3 +49,10 @@ def test_matching_questions_keep_their_letter():
     """Both matching types failed always: the letter was replaced by the option text and then refused."""
     source = open("gemini_client.py").read()
     assert '"text_heading_matching", "situation_matching")\n        and isinstance(data.get("correct_answer")' in source
+
+
+def test_the_evening_schedule_works_without_an_owner_and_cannot_be_called_from_outside(entry):
+    module, _ = entry
+    module._application.bot_data["coach"] = None
+    assert module.lambda_handler({"evening_question": True}, None)["statusCode"] == 200
+    assert module.lambda_handler({"body": '{"evening_question": true}', "headers": {}}, None)["statusCode"] == 403
