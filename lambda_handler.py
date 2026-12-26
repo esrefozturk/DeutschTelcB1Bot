@@ -72,7 +72,9 @@ async def _build_application() -> Application:
     app = Application.builder().token(TELEGRAM_TOKEN).request(_request).build()
     app.bot_data["db"] = _db
 
-    coach.register(app, _db, GEMINI_API_KEY, os.environ.get("ADMIN_CHAT_ID", ""))  # first: the first match wins
+    app.bot_data["coach"] = coach.register(
+        app, _db, GEMINI_API_KEY, os.environ.get("ADMIN_CHAT_ID", "")
+    )  # first: the first match wins
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("next", cmd_next))
     app.add_handler(CommandHandler("stats", cmd_stats))
@@ -108,6 +110,13 @@ def _from_telegram(headers) -> bool:
 
 
 def lambda_handler(event: dict, context) -> dict:
+    if event.get(
+        "evening_question"
+    ):  # the daily schedule in template.yaml; a call from outside can only fill headers and body
+        me = _application.bot_data["coach"]
+        if me:
+            _loop.run_until_complete(me.evening(_application.bot, int(os.environ["ADMIN_CHAT_ID"])))
+        return _ok("evening")
     if not _from_telegram(event.get("headers")):
         return {"statusCode": 403, "body": ""}
     body_raw = event.get("body") or ""

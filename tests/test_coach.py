@@ -268,3 +268,20 @@ def test_an_unclear_mistake_never_counts_as_passed():
     }
     coach.remember(result(mistake("case", sure=False), used=["case"]), state, D)
     assert state["mistakes"]["case"]["step"] == 1
+
+
+def test_the_evening_question_comes_only_without_practice_and_stops_after_a_week():
+    state = {"last": str(D)}
+    asked = [n for n in range(40) if coach.evening_question(state, later(n))]
+    assert asked == [1, 2, 3, 4, 5, 6, 7, 14]
+
+
+def test_the_evening_repeats_a_question_that_is_still_open_today():
+    state = {"last": str(later(-1))}
+    question = coach.pick_question(state, D)
+    assert coach.evening_question(state, D) == question
+
+
+def test_answering_counts_as_practice():
+    _, db = send(Teacher(result()), text="Ich fahre mit dem Zug")
+    assert coach.evening_question(db.state, coach.today()) is None

@@ -21,6 +21,7 @@
 Free speaking or writing instead of quiz questions: the bot asks an open question, or you send any voice message or text.
 It shows what you said, the corrected version (also as audio), the one most important mistake and the matching grammar table.
 Each kind of mistake comes back with a new question after 2, 7 and 21 days. Commands: `/next`, `/fehler`, `/tabellen`.
+At 19:00 (Berlin) it asks one question if there was no practice that day.
 
 ### Topics covered
 

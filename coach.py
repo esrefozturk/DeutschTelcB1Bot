@@ -196,6 +196,15 @@ def pick_question(state: dict, day: datetime.date) -> dict:
     return state["question"]
 
 
+def evening_question(state: dict, day: datetime.date):
+    """The question for the evening message, or None: practised today, or quiet for more than a week (one more try after two)."""
+    quiet = (day - datetime.date.fromisoformat(state.setdefault("last", str(day - datetime.timedelta(days=1))))).days
+    if quiet < 1 or (quiet > 7 and quiet != 14):
+        return None
+    waiting = state.get("question") if state.get("day") == str(day) else None
+    return waiting or pick_question(state, day)
+
+
 def pick_mistake(result: dict, state: dict):
     """The one mistake to explain: the one being checked, then a known one, then the most important kind."""
     asked = (state.get("question") or {}).get("kind")
@@ -426,6 +435,13 @@ class Coach:
         again = "🔁 " if question["kind"] != "open" else "💬 "
         await context.bot.send_message(chat, again + question["text"])
 
+    async def evening(self, bot, chat: int):
+        state = self.db.get_coach(chat)
+        question = evening_question(state, today())
+        self.db.set_coach(chat, state)
+        if question:
+            await bot.send_message(chat, "Guten Abend! Zeit für ein bisschen Deutsch.\n\n💬 " + question["text"])
+
     async def answer(self, update, context):
         """Any voice message or text."""
         chat, message = update.effective_chat.id, update.effective_message
@@ -455,6 +471,7 @@ class Coach:
             return
 
         new_day(state, today())
+        state["last"] = str(today())
         mistake = pick_mistake(result, state)
         learned = remember(result, state, today())
         if question:

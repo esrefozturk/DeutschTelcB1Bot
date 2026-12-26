@@ -71,6 +71,14 @@ Resources:
             RestApiId: !Ref BotApi
             Path: /webhook
             Method: POST
+        EveningQuestion:  # coach mode: one question for the owner, only if there was no practice that day
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 19 * * ? *)
+            ScheduleExpressionTimezone: Europe/Berlin
+            Input: '{"evening_question": true}'
+            RetryPolicy:
+              MaximumRetryAttempts: 0
 
 
   # ── API Gateway ─────────────────────────────────────────────────────────
