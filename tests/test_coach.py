@@ -30,7 +30,8 @@ def mistake(kind, wrong="mit den Zug", right="mit dem Zug", sure=True, table="")
     }
 
 
-def result(*mistakes, used=(), heard="Ich fahre mit den Zug", corrected="Ich fahre mit dem Zug", answer=""):
+def result(*mistakes, used=(), heard="", corrected="Ich fahre mit dem Zug", answer=""):
+    heard = heard or ("Ich fahre mit den Zug" if mistakes else corrected)
     return {"heard": heard, "corrected": corrected, "mistakes": list(mistakes), "used": list(used), "answer": answer}
 
 
@@ -245,3 +246,25 @@ def test_only_the_owner_reaches_the_coach():
 def test_the_prompt_has_no_open_placeholders():
     text = coach.PROMPT.format(source="", context="", heard="", ignore="", kinds="", tables="")
     assert not re.search(r"\{\w+\}", text)
+
+
+def test_a_changed_text_is_never_called_right():
+    r = result(heard="Ich gehe Hause", corrected="Ich gehe nach Hause")
+    assert "Alles richtig" not in coach.reply_text(r, None, [], False, False)
+
+
+def test_a_wrong_word_is_not_scheduled_but_politeness_is():
+    state = {}
+    coach.remember(result(mistake("word_choice")), state, D)
+    assert state["mistakes"] == {}
+    coach.remember(result(mistake("word_choice", table="polite")), state, D)
+    assert "word_choice" in state["mistakes"]
+
+
+def test_an_unclear_mistake_never_counts_as_passed():
+    state = {
+        "mistakes": {"case": {"seen": 1, "step": 1, "due": str(D), "examples": []}},
+        "question": {"text": "?", "kind": "case"},
+    }
+    coach.remember(result(mistake("case", sure=False), used=["case"]), state, D)
+    assert state["mistakes"]["case"]["step"] == 1

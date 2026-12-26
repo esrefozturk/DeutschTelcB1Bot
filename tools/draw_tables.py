@@ -41,7 +41,12 @@ der_colors = [[ARTICLE[a] for a in r.split()] for r in DER]
 ein_colors = [["0" if w == "ein" else c for w, c in zip(r.split(), cs)] for r, cs in zip(EIN, der_colors)]
 # name: (title, header, rows, colours of the cells after the first column or None, note)
 TABLES = {
-    "case_der": ("der / die / das", GENDERS, *grid(DER, der_colors), ""),
+    "case_der": (
+        "der / die / das",
+        GENDERS,
+        *grid(DER, der_colors),
+        "Dativ Plural: Nomen meistens + -n: mit den Kinder*n*",
+    ),
     "case_ein": ("ein / kein", GENDERS, *grid(EIN, ein_colors), "Auch: mein, dein, sein, ihr, unser, Ihr"),
     "adjective_der": (
         "Adjektiv nach der / die / das",
@@ -130,6 +135,7 @@ TABLES = {
             ["*Zuhause*", "zu Hause", "nach Hause", "von zu Hause"],
             ["*Stadt*", "in Berlin", "nach Berlin", "aus Berlin"],
             ["*Land mit Artikel*", "in der Türkei", "in die Türkei", "aus der Türkei"],
+            ["*Arbeit*", "bei der Arbeit", "zur Arbeit", "von der Arbeit"],
             ["*Person*", "beim Arzt", "zum Arzt", "vom Arzt"],
             ["*Gebäude*", "im Supermarkt", "in den Supermarkt", "aus dem Supermarkt"],
         ],

@@ -116,6 +116,7 @@ Return JSON:
 - "mistakes": every real grammar or word mistake, most serious first:
   - "wrong": the wrong words as said, with the few words around them needed to understand (at most 6 words)
   - "right": the same words corrected
+    "right" must stand in "corrected" exactly like this. If a kind occurs twice, list first the example where only this one thing is wrong, if possible one that the table shows.
   - "kind": one of the kinds below
   - "why": the rule in simple English, at most 15 words
   - "table": the table that shows exactly this rule, or "" if none does
@@ -210,7 +211,8 @@ def remember(result: dict, state: dict, day: datetime.date) -> list:
     asked = (state.get("question") or {}).get("kind")
     wrong = {}
     for m in result["mistakes"]:
-        if m["sure"]:
+        # a single wrong word is corrected but has no pattern to ask again; politeness has one
+        if m["sure"] and (m["kind"] != "word_choice" or m["table"] == "polite"):
             wrong.setdefault(m["kind"], []).append([m["wrong"], m["right"]])
     for kind, examples in wrong.items():
         old = mistakes.get(kind) or {"seen": 0, "examples": [], "due": None, "step": 0}
@@ -223,7 +225,7 @@ def remember(result: dict, state: dict, day: datetime.date) -> list:
             "due": min(old["due"], due) if waiting else due,
             "examples": (old["examples"] + examples)[-3:],
         }
-    if asked in mistakes and asked not in wrong and asked in result["used"]:
+    if asked in mistakes and asked not in {m["kind"] for m in result["mistakes"]} and asked in result["used"]:
         m = mistakes[asked]
         m["step"] += 1
         m["due"] = _in(day, GAPS[m["step"]]) if m["step"] < len(GAPS) else None
@@ -257,13 +259,17 @@ def bold_changes(heard: str, corrected: str) -> str:
     return " ".join(out)
 
 
+def is_corrected(result: dict) -> bool:
+    return bool(result["mistakes"]) or _plain(result["heard"]) != _plain(result["corrected"])
+
+
 def reply_text(result: dict, mistake, learned: list, voice: bool, done: bool) -> str:
     lines = []
     if result["answer"]:
         return html.escape(result["answer"])
     if voice:
         lines += [f"🎤 {html.escape(result['heard'])}", ""]
-    if not result["mistakes"]:
+    if not is_corrected(result):
         lines.append("✅ Alles richtig.")
     else:
         lines.append(f"✅ {bold_changes(result['heard'], result['corrected'])}")
@@ -459,7 +465,7 @@ class Coach:
         shown, state["table"] = state.get("table"), table
         self.db.set_coach(chat, state)
 
-        sound = asyncio.ensure_future(self._sound(result)) if result["mistakes"] else None
+        sound = asyncio.ensure_future(self._sound(result)) if is_corrected(result) else None
         text = reply_text(result, mistake, learned, bool(voice), done)
         sent = await context.bot.send_message(chat, text, parse_mode="HTML", reply_markup=None if sound else NEXT)
         if table and table != shown:
