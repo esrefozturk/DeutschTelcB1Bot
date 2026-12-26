@@ -1,12 +1,13 @@
 """
 Free speaking (or typing) in German with correction.
 
-The bot asks an open question, or the learner sends anything. The reply shows what was said, the corrected version
-(also as audio), the ONE most important mistake and the matching grammar table (assets/tables).
+The bot asks an open question, or the learner sends anything. The reply reacts to what was said, shows the
+corrected version (also as audio), explains all mistakes by rule, the most important first and with examples, and adds
+its grammar table (assets/tables).
 Every kind of mistake comes back with a new question after 2, 7 and 21 days; three right answers in a row = learned.
 
 Everybody gets one answer a day; the owner and approved people (tools/people.py) have no limit.
-Gemini only listens, corrects and names the kind of mistake. Which mistake is shown, which table is sent and when a
+Gemini only listens, corrects and names the kind of mistake. Which mistake comes first, which table is sent and when a
 mistake returns is decided here.
 """
 
@@ -38,6 +39,7 @@ CHECKS_PER_DAY = 3  # old mistakes per day, so a long break never ends in a pile
 MAX_VOICE_SECONDS = 120
 FREE_ANSWERS_PER_DAY = 200  # of all people without approval together: the most a day can cost
 MAX_TEXT = 1500
+MAX_RULES = 5  # explained in one reply; everything is corrected
 
 # kind: (name shown, what it is, tables that may explain it; the first is the default). Most important first.
 KINDS = {
@@ -110,22 +112,25 @@ TABLES = {
 with open(os.path.join(HERE, "coach_questions.json"), encoding="utf-8") as _f:
     QUESTIONS = json.load(_f)
 
-PROMPT = """You help an adult learner of German (level A2-B1). {source}
+PROMPT = """You are a warm, patient German teacher talking with an adult learner (level A2-B1). {source}
 {context}
 Return JSON:
 - "heard": {heard}
+- "reaction": one or two short sentences in simple German (Sie) that react to WHAT was said, as a friendly person in a conversation would: pick up a detail, be specific. No praise of the German, no question, no correction, nothing invented about yourself. If the learner made a mistake with a word, use it correctly here.
 - "corrected": the same message in correct, simple standard German. Change as little as possible: keep the ideas, the words and the order, do not make it more elegant. Accept every variant a native speaker would accept (Perfekt or Präteritum, gern or gerne). Words in another language become German. If nothing is wrong, repeat "heard".
-- "mistakes": every real grammar or word mistake, most serious first:
+- "mistakes": every real grammar or word mistake, most serious first. Every wrong spot only once, under the kind that explains it best:
   - "wrong": the wrong words as said, with the few words around them needed to understand (at most 6 words)
   - "right": the same words corrected
     "right" must stand in "corrected" exactly like this. If a kind occurs twice, list first the example where only this one thing is wrong, if possible one that the table shows.
   - "kind": one of the kinds below
-  - "why": the rule in simple English, at most 15 words
+  - "why": explain it in simple English like a teacher sitting next to the learner, 2 or 3 short sentences, at most 50 words: what in THIS sentence decides it (name the word), the rule, and how to notice it next time. Say it with German words from the sentence. Explain a grammar word when you use it ("dative (dem, der, den)"). If the same rule was already explained for an earlier mistake: "".
+  - "examples": two new short correct German sentences from everyday life that show the same rule, with other words than the learner's
   - "table": the table that shows exactly this rule, or "" if none does
   - "sure": false if you could not hear clearly whether the learner really said it wrong (for example den or dem)
   {ignore}
 - "used": the kinds of which the message contains at least one clearly CORRECT example.
-- "answer": usually "". Only if the message is a question to you as the teacher (for example "what is the difference between als and wenn?"), answer it in at most 60 words of simple English with a German example, and leave "mistakes" empty.
+- "answer": usually "". Only if the message is a question to you as the teacher (for example "what is the difference between als and wenn?"), answer it in simple English, at most 120 words, with two or three German examples, and leave "mistakes" empty.
+- "natural": usually "". If "corrected" is right but a native speaker would normally say one part differently, one short tip in simple English with the German phrase (at most 25 words).
 
 Kinds:
 {kinds}
@@ -139,6 +144,7 @@ SCHEMA = {
     "type": "object",
     "properties": {
         "heard": {"type": "string"},
+        "reaction": {"type": "string"},
         "corrected": {"type": "string"},
         "mistakes": {
             "type": "array",
@@ -149,16 +155,18 @@ SCHEMA = {
                     "right": {"type": "string"},
                     "kind": {"type": "string", "enum": list(KINDS)},
                     "why": {"type": "string"},
+                    "examples": {"type": "array", "items": {"type": "string"}},
                     "table": {"type": "string"},
                     "sure": {"type": "boolean"},
                 },
-                "required": ["wrong", "right", "kind", "why", "table", "sure"],
+                "required": ["wrong", "right", "kind", "why", "examples", "table", "sure"],
             },
         },
         "used": {"type": "array", "items": {"type": "string", "enum": list(KINDS)}},
         "answer": {"type": "string"},
+        "natural": {"type": "string"},
     },
-    "required": ["heard", "corrected", "mistakes", "used", "answer"],
+    "required": ["heard", "reaction", "corrected", "mistakes", "used", "answer", "natural"],
 }
 
 
@@ -208,7 +216,7 @@ def evening_question(state: dict, day: datetime.date):
 
 
 def pick_mistake(result: dict, state: dict):
-    """The one mistake to explain: the one being checked, then a known one, then the most important kind."""
+    """The most important mistake: the one being checked, then a known one, then the most important kind."""
     asked = (state.get("question") or {}).get("kind")
     known = {k for k, m in state.get("mistakes", {}).items() if m["due"]}
     order = list(KINDS)
@@ -274,28 +282,46 @@ def is_corrected(result: dict) -> bool:
     return bool(result["mistakes"]) or _plain(result["heard"]) != _plain(result["corrected"])
 
 
-def reply_text(result: dict, mistake, learned: list, voice: bool, end: str = "") -> str:
-    lines = []
+def reply_text(result: dict, voice: bool, end: str = "") -> str:
+    """The first message: a reaction and the corrected text."""
     if result["answer"]:
         return html.escape(result["answer"])
+    lines = [html.escape(result["reaction"]), ""] if result["reaction"] else []
     if voice:
         lines += [f"🎤 {html.escape(result['heard'])}", ""]
-    if not is_corrected(result):
-        lines.append("✅ Alles richtig.")
-    else:
+    if is_corrected(result):
         lines.append(f"✅ {bold_changes(result['heard'], result['corrected'])}")
-    if mistake:
-        lines += [
-            "",
-            f"<b>{KINDS[mistake['kind']][0]}</b>",
-            f"✗ {html.escape(mistake['wrong'])}",
-            f"✓ {html.escape(mistake['right'])}",
-            f"<i>{html.escape(mistake['why'])}</i>",
-        ]
-    lines += [f"\n🎉 Gelernt: {KINDS[k][0]}" for k in learned]
+    else:
+        lines.append("✅ Alles richtig.")
+    if result["natural"]:
+        lines += ["", f"💡 {html.escape(result['natural'])}"]
     if end:
-        lines.append(f"\n{end}")
+        lines += ["", end]
     return "\n".join(lines)
+
+
+def explanation_text(result: dict, main, learned: list) -> str:
+    """The second message: all mistakes by rule, the most important one first and with examples."""
+    rules = {main["kind"]: []} if main else {}
+    for m in result["mistakes"]:
+        if m["sure"]:
+            rules.setdefault(m["kind"], []).append(m)
+    blocks = []
+    for kind, found in list(rules.items())[:MAX_RULES]:
+        lines = [f"<b>{KINDS[kind][0]}</b>"]
+        for m in found:
+            lines += [f"✗ {html.escape(m['wrong'])}", f"✓ {html.escape(m['right'])}", html.escape(m["why"])]
+        lines = [line for line in lines if line]
+        if kind == main["kind"]:
+            examples = main["examples"] or [e for m in found for e in m["examples"]]
+            lines += [f"• <i>{html.escape(e)}</i>" for e in examples[:2]]
+        blocks.append("\n".join(lines))
+    unsure = [m for m in result["mistakes"] if not m["sure"]]
+    if unsure:
+        heard = "\n".join(f"{html.escape(m['wrong'])} → {html.escape(m['right'])}" for m in unsure[:3])
+        blocks.append(f"👂 <i>Not sure I heard this right:</i>\n{heard}")
+    blocks += [f"🎉 Gelernt: {KINDS[k][0]}" for k in learned]
+    return "\n\n".join(blocks)
 
 
 def mistakes_text(state: dict) -> str:
@@ -322,7 +348,7 @@ DONE = "🏁 Fertig für heute. Sie können gern weitermachen."
 TOMORROW = "🏁 Das war Ihre Antwort für heute. Morgen geht es weiter: /next"
 USED_UP = "Sie haben heute schon geantwortet. Morgen geht es weiter. 🙂\n<i>One answer per day is free. Come back tomorrow.</i>"
 FULL = "Heute haben schon sehr viele Menschen geübt. Bitte versuchen Sie es morgen noch einmal."
-HELLO = """Hallo! Sprechen oder schreiben Sie einfach auf Deutsch. Ich korrigiere Ihren wichtigsten Fehler und zeige Ihnen die passende Tabelle.
+HELLO = """Hallo! Sprechen oder schreiben Sie einfach auf Deutsch. Ich korrigiere Sie, erkläre Ihre Fehler und zeige Ihnen die passende Tabelle.
 
 <i>Answer my question by voice or text, or send me anything in German. Your mistakes come back a few days later with a new question.{limit}
 
@@ -336,7 +362,9 @@ NEXT = InlineKeyboardMarkup([[InlineKeyboardButton("➡️ Nächste Frage", call
 def _clean(data: dict) -> dict:
     """The model's answer, reduced to what the code can rely on."""
     mistakes = [
-        m for m in data.get("mistakes") or [] if m.get("kind") in KINDS and _plain(m["wrong"]) != _plain(m["right"])
+        {**m, "why": (m.get("why") or "").strip()[:500], "examples": [e[:150] for e in m.get("examples") or []]}
+        for m in data.get("mistakes") or []
+        if m.get("kind") in KINDS and _plain(m["wrong"]) != _plain(m["right"])
     ]
     heard = (data.get("heard") or "").strip()
     return {
@@ -345,6 +373,8 @@ def _clean(data: dict) -> dict:
         "mistakes": mistakes,
         "used": [k for k in data.get("used") or [] if k in KINDS],
         "answer": (data.get("answer") or "").strip(),
+        "reaction": (data.get("reaction") or "").strip()[:400],
+        "natural": (data.get("natural") or "").strip()[:300],
     }
 
 
@@ -489,7 +519,7 @@ class Coach:
         state["last"] = str(today())
         if result["answer"]:  # a question to the teacher; the bot's own question stays open
             self.db.set_coach(chat, state)
-            await context.bot.send_message(chat, reply_text(result, None, [], False), parse_mode="HTML")
+            await context.bot.send_message(chat, reply_text(result, False), parse_mode="HTML")
             return
         mistake = pick_mistake(result, state)
         learned = remember(result, state, today())
@@ -505,8 +535,11 @@ class Coach:
 
         button = NEXT if free else None
         sound = asyncio.ensure_future(self._sound(result)) if is_corrected(result) else None
-        text = reply_text(result, mistake, learned, bool(voice), end)
-        sent = await context.bot.send_message(chat, text, parse_mode="HTML", reply_markup=None if sound else button)
+        parts = [reply_text(result, bool(voice), end), explanation_text(result, mistake, learned)]
+        parts = [p for p in parts if p]
+        for part in parts:
+            markup = button if part is parts[-1] and not sound else None
+            sent = await context.bot.send_message(chat, part, parse_mode="HTML", reply_markup=markup)
         if table and table != shown:
             with open(os.path.join(HERE, "assets", "tables", f"{table}.png"), "rb") as f:
                 sent = await context.bot.send_photo(chat, f.read())
