@@ -10,6 +10,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 import coach
+import grammar_tables
 
 D = datetime.date(2026, 12, 26)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,12 +45,13 @@ def result(*mistakes, used=(), heard="", corrected="Ich fahre mit dem Zug", answ
     }
 
 
-def test_every_kind_has_questions_and_every_table_a_picture():
+def test_every_kind_has_questions_and_every_table_a_text():
     assert set(coach.QUESTIONS) == set(coach.KINDS) | {"open"}
     for _, _, tables in coach.KINDS.values():
         assert all(t in coach.TABLES for t in tables if t)
+    assert set(coach.TABLES) == set(grammar_tables.TABLES)
     for name in coach.TABLES:
-        assert os.path.exists(os.path.join(ROOT, "assets", "tables", f"{name}.png"))
+        assert grammar_tables.table_text(name).startswith("📋 <b>")
 
 
 def test_a_mistake_comes_back_after_2_7_and_21_days_and_is_then_learned():
@@ -259,10 +261,11 @@ def send(teacher, db=None, text=None, seconds=0):
 
 def test_a_voice_message_gets_text_table_and_audio_with_the_next_button():
     sent, db = send(Teacher(result(mistake("case", table="preposition_case"))), seconds=5)
-    assert [s[0] for s in sent] == ["send_message", "send_message", "send_photo", "send_voice"]
+    assert [s[0] for s in sent] == ["send_message", "send_message", "send_message", "send_voice"]
     assert (
         "🎤 Ich fahre mit den Zug" in sent[0][1]
         and "rule of case" in sent[1][1]
+        and "Präposition und Fall" in sent[2][1]
         and sent[3][2]["reply_markup"] is coach.NEXT
     )
     assert "case" in db.state["mistakes"]
@@ -270,7 +273,7 @@ def test_a_voice_message_gets_text_table_and_audio_with_the_next_button():
 
 def test_without_audio_the_correction_still_arrives_with_the_button():
     sent, _ = send(Teacher(result(mistake("case")), mp3=b""), text="Ich fahre mit den Zug")
-    assert [s[0] for s in sent] == ["send_message", "send_message", "send_photo", "edit_message_reply_markup"]
+    assert [s[0] for s in sent] == ["send_message", "send_message", "send_message", "edit_message_reply_markup"]
 
 
 def test_all_right_is_short():
