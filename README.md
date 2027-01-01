@@ -32,7 +32,7 @@ Telegram → API Gateway → one Lambda (Python 3.12) → Gemini (listens, corre
 | `coach_questions.json` | 25 open questions and four per kind of mistake |
 | `lambda_handler.py` | entry point: only Telegram gets in, every update is handled once |
 | `database.py` | DynamoDB |
-| `assets/tables/` | grammar tables, drawn by `tools/draw_tables.py` |
+| `grammar_tables.py` | grammar tables, sent as text (no pictures) |
 | `tools/hearing_test.py`, `tools/try_coach.py` | does a model really hear mistakes, and are its corrections good? |
 
 ## Develop and deploy

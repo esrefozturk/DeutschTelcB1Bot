@@ -27,6 +27,8 @@ from google.genai import types
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
+from grammar_tables import table_text
+
 logger = logging.getLogger(__name__)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -567,8 +569,7 @@ class Coach:
             markup = button if part is parts[-1] and not sound else None
             sent = await context.bot.send_message(chat, part, parse_mode="HTML", reply_markup=markup)
         if table and table != shown:
-            with open(os.path.join(HERE, "assets", "tables", f"{table}.png"), "rb") as f:
-                sent = await context.bot.send_photo(chat, f.read())
+            sent = await context.bot.send_message(chat, table_text(table), parse_mode="HTML")
         if sound:
             mp3 = await sound
             if mp3:
@@ -611,8 +612,7 @@ class Coach:
             await query.answer()
             name = query.data.split(":")[-1]
             if name in TABLES:
-                with open(os.path.join(HERE, "assets", "tables", f"{name}.png"), "rb") as f:
-                    await context.bot.send_photo(chat, f.read())
+                await context.bot.send_message(chat, table_text(name), parse_mode="HTML")
             return
         buttons = [InlineKeyboardButton(title, callback_data=f"coach:table:{name}") for name, title in TABLES.items()]
         rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
